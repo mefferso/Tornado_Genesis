@@ -302,3 +302,33 @@ test('compact interactive tour preserves scene size and reachable controls', asy
     }
   }
 });
+
+test('the paused introduction idles the renderer and wakes for navigation and overlays', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.tourDraws = 0;
+    for (const name of ['drawArrays', 'drawElements']) {
+      const original = WebGL2RenderingContext.prototype[name];
+      WebGL2RenderingContext.prototype[name] = function (...args) {
+        window.tourDraws++;
+        return original.apply(this, args);
+      };
+    }
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./');
+  await page.locator('#start-tour').click();
+  for (let stop = 0; stop < 3; stop++) await page.locator('#tour-next').click();
+  await expect(page.locator('#tour-time')).toHaveText('66:00');
+  await expect.poll(() => page.evaluate(() => window.tourDraws)).toBeGreaterThan(0);
+  const stable = async () => page.evaluate(async () => {
+    const start = window.tourDraws;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return start === window.tourDraws;
+  });
+  await expect.poll(stable).toBe(true);
+  const baseline = await page.evaluate(() => window.tourDraws);
+  await page.locator('#tour-wind').check();
+  await expect.poll(() => page.evaluate(() => window.tourDraws)).toBeGreaterThan(baseline);
+  await expect(page.locator('#tour-time')).toHaveText('66:00');
+  await expect.poll(stable).toBe(true);
+});

@@ -6,6 +6,7 @@ import { createVolume, morphologies } from './volume.js';
 import { createDiagnostics, fields, fieldRegions } from './diagnostics.js';
 import { flowScales } from './flow.js';
 import { comparisonGuide, tourStops } from './tour.js';
+import { createTourBudget } from './renderBudget.js';
 import { advanceTime, boundedTime, duration, formatTime, references, stageAt, stages } from './timeline.js';
 
 const el = id => document.getElementById(id);
@@ -568,6 +569,7 @@ function prepareView() {
   button('guide-next', () => selectGuided(guided + 1, true));
   on('navigation', 'change', () => nav.setMode(value('navigation')));
   button('reset', () => chooseCamera('survey'));
+  const tourBudget = createTourBudget();
   let dimensions;
   let resolution = 1, resolutionQuality;
   function resize() {
@@ -578,16 +580,15 @@ function prepareView() {
       resolutionQuality = config.quality;
       resolution = 1;
     }
-    const ratio = quality[config.quality][0] * resolution;
+    const ratio = inLab() ? quality[config.quality][0] * resolution
+      : tourBudget.ratio(width, height, fasterTourGraphics);
     const key = [width,height,ratio].join('/');
     if (dimensions === key) return;
     dimensions = key;
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(width, height, false);
-    renderer.getDrawingBufferSize(renderSize);
-    overlayTarget.setSize(renderSize.x, renderSize.y);
+    renderer.setDrawingBufferSize(width, height, ratio);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    return true;
   }
   const projected = new T.Vector3(), cameraRelative = new T.Vector3(), forward = new T.Vector3();
   function updateOverlay() {
@@ -671,6 +672,11 @@ function prepareView() {
     sliceProbe = (sliceProbe ?? [.5,.5]).map((part, i) => Math.min(1, Math.max(0, part + .02 * direction[i])));
     inspect();
   });
+  // Admit another tour frame only when the preceding GPU work has finished.
+  // Polling with a zero timeout keeps input and the rest of the page responsive.
+  let frameFence = null, submittedAt = 0, sampleFrame = false;
+  let fenceSupported = true;
+  const drawnView = new T.Matrix4();
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     renderer.setAnimationLoop(null);
@@ -678,6 +684,17 @@ function prepareView() {
   });
   let lastFrame = 0, fpsOrigin = null, frameCount = 0, lastRebuild = 0, lastSurface = -Infinity;
   renderer.setAnimationLoop(now => {
+    if (frameFence) {
+      const status = context.clientWaitSync(frameFence, 0, 0);
+      if (status === context.TIMEOUT_EXPIRED) return;
+      context.deleteSync(frameFence);
+      frameFence = null;
+      if (status === context.WAIT_FAILED) fenceSupported = false;
+      else if (sampleFrame && !inLab() && !fasterTourGraphics) {
+        tourBudget.sample(performance.now() - submittedAt, now);
+      }
+    }
+    const started = performance.now();
     const elapsed = lastFrame ? (now - lastFrame) / 1000 : 0;
     lastFrame = now;
     if (playing) {
@@ -690,12 +707,21 @@ function prepareView() {
       if (time >= end && !loop) setPlaying(false);
       updateDisplay();
     }
-    resize();
+    const resized = resize();
     if (inLab() && guided >= 0) {
       const currentStop = guidedStops.findLastIndex(([stage]) => stage <= stageIndex);
       if (currentStop !== guided) selectGuided(currentStop, false);
     }
     nav.frame(Math.min(elapsed, .12), Number(value('movement')), state, inLab() && check('cinematic'), Math.min(elapsed, .35));
+    const touring = !inLab();
+    // All atmospheric animation is tied to simulation time. Keep the last
+    // image while paused unless seeking, settings, resizing or navigation move it.
+    const moved = touring && drawnView.elements.some((component, i) =>
+      Math.abs(component - camera.matrixWorld.elements[i]) > 1e-7);
+    if (touring && !playing && !dirty && !resized && !moved) {
+      tourBudget.rest();
+      return;
+    }
     const exactFrame = dirty || !playing;
     const rebuild = dirty || Math.abs(time - lastDiagnosticTime) >= 5 && now - lastRebuild >= (config.slice ? 430 : 155);
     const rebuildSurface = dirty || now - lastSurface > 1800 && rebuild;
@@ -710,6 +736,8 @@ function prepareView() {
     const overlays = config.airflow || config.slice || config.arrows || config.iso || config.axes
       || config.boundaries || config.circulation;
     if (overlays && !config.xray) {
+      renderer.getDrawingBufferSize(renderSize);
+      overlayTarget.setSize(renderSize.x, renderSize.y);
       renderer.setRenderTarget(overlayTarget);
       renderer.setClearColor(0, 0);
       renderer.clear();
@@ -739,12 +767,20 @@ function prepareView() {
     }
     el('loading').hidden = true;
     updateOverlay();
+    drawnView.copy(camera.matrixWorld);
+    if (touring && fenceSupported) {
+      submittedAt = started;
+      sampleFrame = playing || moved;
+      frameFence = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (frameFence) context.flush();
+      else fenceSupported = false;
+    }
     if (fpsOrigin === null) fpsOrigin = now;
     frameCount++;
     if (now - fpsOrigin >= 1000) {
       const fps = Math.max(.1, Math.round(frameCount * 1000 / (now - fpsOrigin) * 10) / 10);
       el('fps').textContent = fps + ' FPS';
-      if (config.quality === 'Balanced') {
+      if (!touring && config.quality === 'Balanced') {
         if (fps < 24) resolution = Math.max(.69, resolution - .10);
         else if (fps > 45) resolution = Math.min(1, resolution + .06);
       }
