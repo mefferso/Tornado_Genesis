@@ -295,6 +295,8 @@ test('compact interactive tour preserves scene size and reachable controls', asy
       await page.locator('#tour-look').evaluate((node,show) => node.open = show, open);
       expect((await page.locator('#storm').boundingBox()).height).toBeGreaterThanOrEqual(240);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(await page.locator('.tour-controls > button').evaluateAll(buttons =>
+        buttons.every(button => button.scrollWidth <= button.clientWidth + 1))).toBe(true);
       await page.locator('#tour-next').scrollIntoViewIfNeeded();
       await expect(page.locator('#tour-next')).toBeInViewport();
     }

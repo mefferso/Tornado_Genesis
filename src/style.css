@@ -174,8 +174,7 @@ body[data-view="tour"] #open-lab { min-height: 38px; }
   body:not([data-view="lab"]) .masthead { min-height: 54px; }
   body:not([data-view="lab"]) .brand svg { display: none; }
   body:not([data-view="lab"]) .header-actions button { min-height: 38px; }
-  .tour-controls button { flex: 1; min-width: 54px; }
-  .tour-controls .primary { min-width: 64px; }
+  .tour-controls > button { flex: 1 1 auto; min-width: max-content; padding-inline: 8px; }
   #tour-time { margin-right: 0; }
   #tour-wind-control { flex-basis: 100%; }
 }
