@@ -62,26 +62,31 @@ float cloudShape(vec3 p) {
   float feederPulse=.5+.5*sin(cycle+.54);
   float risingPulse=.5+.5*sin(cycle-1.83);
   float upperPulse=.5+.5*sin(cycle-3.53);
-  float base=1.24+.16*clamp(p.x*.17,-1.,1.)+.10*sin(p.y*.72);
+  // Vary the base gently across the inflow sector, then define a local lowering.
+  vec2 baseUV=p.xy*vec2(.29,.44);
+  float base=1.43+.19*clamp(p.x*.16,-1.,1.)+.26*(tex(vec3(baseUV,4.1))-.52);
   float h=max(0.,p.z-base);
   vec2 axis=h*vec2(.27,.22)+vec2(.36*sin(h*.63),.42*sin(h*.48));
   vec3 q=vec3(p.xy-axis,p.z);
   float main=lobe(q,vec3(-.15,.0,(base+top)*.5),vec3(1.1+2.55*growth,.92+2.82*growth,max(.22,(top-base)*.56)));
-  float front=lobe(q,vec3(1.00,1.55,top*.61),vec3(2.85,2.20,max(.25,top*.33)))-2.3*(1.-growth);
+  // Broad lobes on the rising flank give the tower a different silhouette
+  // from the thin, downshear ice shield.
+  float front=lobe(q,vec3(2.30,1.30,top*.57),vec3(2.67,2.65,max(.25,top*.27)))-2.3*(1.-growth);
   float feeder=lobe(q,vec3(.58+.32*feederPulse,-1.55-.31*feederPulse,base+top*(.145+.052*feederPulse)),vec3(2.35,2.15,max(.22,top*.23)))-1.18*(1.-growth);
-  float rising=lobe(q,vec3(-.75-.42*risingPulse,-.54-.36*risingPulse,top*(.726+.091*risingPulse)),vec3(2.35,2.05,max(.24,top*.246)))-1.75*(1.-growth);
-  float lowerTurret=lobe(q,vec3(-1.94,.42,base+top*.23),vec3(2.51,2.33,max(.25,top*.227)))-1.93*(1.-growth);
+  float rising=lobe(q,vec3(-1.9-.42*risingPulse,-1.05-.36*risingPulse,top*(.702+.067*risingPulse)),vec3(2.85,2.83,max(.24,top*.226)))-1.75*(1.-growth);
+  float lowerTurret=lobe(q,vec3(-2.50,-.38,base+top*.24),vec3(2.71,2.49,max(.25,top*.202)))-1.93*(1.-growth);
   float tallTurret=lobe(q,vec3(1.07+.38*upperPulse,-.67-.31*upperPulse,top*(.795+.075*upperPulse)),vec3(2.44,1.99,max(.25,top*.202)))-2.19*(1.-growth);
   float tower=blend(blend(main,front,.8),blend(feeder,rising,.80),.67);
-  tower=min(blend(tower,max(lowerTurret,tallTurret),.66),(p.z-base)*1.75);
+  tower=min(blend(tower,max(lowerTurret,tallTurret),.37),(p.z-base)*2.30);
   vec2 shear=vec2(.855,.519), across=vec2(-shear.y,shear.x);
   vec3 a=vec3(dot(p.xy,shear),dot(p.xy,across),p.z);
   float stream=clamp((a.x-3.)/28.,0.,1.);
-  float shield=top-.94-.88*stream+.060*a.y;
-  float anvil=lobe(a,vec3(14.0,1.18,shield),vec3(17.8,7.75,.79+1.13*(1.-stream)))-3.05*(1.-growth);
-  anvil-=.92*smoothstep(26.,36.,a.x);
+  float spread=tex(vec3(a.xy*vec2(.15,.34),5.8));
+  float shield=top-.65-2.31*stream*stream+.046*a.y+.43*(spread-.5);
+  float anvil=lobe(a,vec3(14.0,1.18,shield),vec3(19.3,7.85,.38+1.36*pow(1.-stream,1.7)))-3.05*(1.-growth);
+  anvil-=.73*smoothstep(23.,35.,a.x)*(1.30-spread);
   float back=lobe(a,vec3(-.80,-.35,top-.58),vec3(5.45,4.1,1.23))-3.05*(1.-growth);
-  float dome=lobe(q,vec3(-.65,-.33,top+.48),vec3(2.00,2.03,1.98))-3.1*(1.-growth);
+  float dome=lobe(q,vec3(-.75,-.45,top+.61),vec3(1.70,1.82,2.12))-3.1*(1.-growth);
   float skirt=lobe(p,vec3(flanks.xy+vec2(-2.65,-.95),5.93),vec3(7.55,4.49,3.61))-3.3*(1.-phase.w);
   skirt=min(skirt,p.z-(2.85+.32*sin(p.x*.71)));
   float shoulder=lobe(p,vec3(6.85,3.9,top*.65),vec3(5.4,3.39,3.73))-3.6*(1.-growth);
@@ -89,15 +94,19 @@ float cloudShape(vec3 p) {
   float outflowShelf=lobe(p,vec3(7.3,5.2,2.85),vec3(7.75,3.2,.82))-1.37*(1.-phase.w);
   skirt=blend(skirt,outflowShelf,.49);
   vec2 wallShift=vec2(sin(cycle*1.93),cos(cycle*1.93))*.16*appearance.w;
-  float wall=lobe(p,vec3(tornado.xy+vec2(.20,.26)+wallShift,1.12-.20*appearance.w),
-    vec3(1.50+.16*feederPulse,1.24,.51+.05*risingPulse))-.69*(1.-appearance.w);
+  vec2 wallCenter=tornado.xy+vec2(.20,.22)+wallShift;
+  float wall=lobe(p,vec3(wallCenter,1.25-.25*appearance.w),
+    vec3(1.28+.12*feederPulse,.99,.65))-.87*(1.-appearance.w);
+  float wallTail=lobe(p,vec3(wallCenter+vec2(.63,.86),1.31),vec3(1.05,.95,.32))-.79*(1.-appearance.w);
+  float wallFloor=.59+.16*tex(vec3((p.xy-wallCenter)*1.65,6.25));
+  wall=min(blend(wall,wallTail,.31),(p.z-wallFloor)*3.6);
   float band=lobe(p,vec3(3.45,-2.0,1.26),vec3(3.82,.85,.27))-.82*(1.-appearance.w);
   float fragments=lobe(p,vec3(3.18,-1.68,.88),vec3(1.78,.69,.16))-.50*(1.-appearance.w);
   band=max(band,fragments-.10);
   float storm=blend(blend(tower,skirt,1.22),blend(blend(anvil,back,.75),dome,.70),1.12);
   vec2 cut=(p.xy-flanks.zw-vec2(.65,-1.35))/vec2(2.70,1.45);
   float slot=exp(-dot(cut,cut))*phase.w*(1.-smoothstep(1.4,3.35,p.z));
-  return blend(storm-slot*(.28+.92*tornado.w),max(wall,band),.34);
+  return blend(storm-slot*(.50+.82*tornado.w),max(wall,band),.26);
 }
 
 float cloudDensity(vec3 p,float shape) {
@@ -109,16 +118,18 @@ float cloudDensity(vec3 p,float shape) {
   advected.z+=evolution.x*.052*smoothstep(.70,1.04,height);
   vec3 warp=vec3(tex(advected*.49),tex(advected*.49+vec3(7.3,1.2,12.)),
     tex(advected*.54+vec3(1.8,13.,5.1)))-.50;
-  vec3 q=advected+warp*1.65;
-  float coarse=tex(q*1.12);
-  float billows=.57*tex(q*2.38+vec3(5.2,9.1,.41))+.43*coarse;
-  float edge=shape+(coarse-.48)*1.20+(billows-.51)*.64+.05;
-  if(edge>-.51 && edge<1.5) {
-    edge+=(tex(q*5.6)-.52)*.31+(tex(q*13.2)-.54)*.15;
-  }
+  vec3 q=advected+warp*1.90;
+  float canopy=smoothstep(.76,.96,height)*smoothstep(7.,19.,dot(p.xy,vec2(.855,.519)));
+  vec3 detail=mix(q,vec3(q.x*.37,q.y*.91,q.z*1.3),canopy);
+  float coarse=tex(detail*.55);
+  float billows=tex(detail*1.47+vec3(5.2,9.1,.41));
+  float base=smoothstep(.7,2.9,p.z);
+  float edge=shape+(coarse-.49)*mix(.60,1.27,base)*(1.-.63*canopy)
+    +(billows-.51)*mix(.54,.39,canopy);
+  if(edge>-.51 && edge<1.5) edge+=(tex(detail*4.8)-.52)*.23;
   // Leave the underside of the tower at the lifting condensation level.
   edge=min(edge,(p.z-.58)*1.65);
-  return phase.z*2.08*smoothstep(-.25,.63,edge);
+  return phase.z*2.26*smoothstep(-.22,.61,edge);
 }
 float sunTransmission(vec3 p,float cloud) {
   float tau=.22*cloud;
@@ -127,7 +138,7 @@ float sunTransmission(vec3 p,float cloud) {
     float distanceToSun=.47+.76*float(k)+.34*float(k*k);
     vec3 samplePoint=p+sun*distanceToSun;
     float envelope=cloudShape(samplePoint);
-    float cover=smoothstep(-.30,.87,envelope+(tex(samplePoint*.94-evolution.x*.027)-.5)*.92);
+    float cover=smoothstep(-.22,.83,envelope+(tex(samplePoint*.57-evolution.x*.027)-.5)*.64);
     tau+=cover*phase.z*(1.25+1.10*float(k));
     if(tau>5.20) break;
   }
@@ -169,34 +180,49 @@ vec2 vortexCenter(float z) {
   return tornado.xy+vec2(.075,.05)*z
     +rope*z*vec2(.16*sin(2.1*z+.60),.13*sin(2.8*z+.28));
 }
+float funnelRadius(float z) {
+  float h=clamp(z/1.36,0.,1.);
+  if(morphology==1) return mix(.082,.39,h);
+  if(morphology==2) return .123+.24*pow(h,4.7);
+  if(morphology==3) return .205+.27*pow(h,1.65);
+  if(morphology==4) return .036+.28*pow(h,4.6);
+  float waist=.066+.025*appearance.x;
+  return (waist+.30*pow(h,3.25))*mix(1.,.38,evolution.z);
+}
+float funnelBottom() {
+  return (1.-smoothstep(.02,.84,appearance.x))*1.24;
+}
 vec2 vortexDensity(vec3 p) {
   float z=p.z;
   vec2 q=p.xy-vortexCenter(z);
   float r=length(q);
-  float angle=atan(q.y,q.x);
-  float spin=tornado.z/(1.+1.6*r);
-  float a=angle-spin;
-  float rz=clamp(z/1.36,0.,1.);
-  float rope=evolution.z;
-  float radius=(.067+.068*clamp(evolution.w,.10,.30)+.29*pow(rz,2.45))*mix(1.,.40,rope);
-  if(morphology==1) radius=mix(.082,.39,rz);
-  if(morphology==2) radius=.123+.24*pow(rz,4.7);
-  if(morphology==3) radius=.205+.27*pow(rz,1.65);
-  if(morphology==4) radius=.036+.28*pow(rz,4.6);
-  vec3 wrapped=vec3(cos(a)*r,sin(a)*r,z);
-  float layers=tex(wrapped*vec3(25.,25.,13.)+vec3(0.,0.,-evolution.x*.87));
-  float filaments=tex(wrapped*vec3(85.,85.,49.)+vec3(6.,0.,-evolution.x*1.9));
-  float helix=sin(a*3.+23.*z+3.8*layers);
-  radius*=.94+.30*(layers-.4)+.095*helix+.13*(filaments-.5);
-  float bottom=(1.-smoothstep(.03,.94,appearance.x))*1.18;
-  float topMask=1.-smoothstep(1.45,1.76,z);
-  float funnel=appearance.x*27.*(1.-smoothstep(radius*.52,radius*1.21,r))
-    *smoothstep(bottom-.023,bottom+.12,z)*topMask*(.60+.57*layers+.33*filaments);
-  float spread=.19+.48*z+.19*(1.-evolution.y);
-  float dustBand=.54+.39*sin(a*2.+22.*z+6.*layers-r*11.);
-  float rim=1.-smoothstep(.13, .49, abs(r/spread-(.7+.22*layers)));
-  float dust=appearance.y*9.9*(1.-smoothstep(spread*.40,spread*1.78,r))*(.47+.53*rim)
-    *(1.-smoothstep(.012,.27+.13*layers,z))*dustBand*(.33+layers+.62*filaments);
+  float radius=funnelRadius(z);
+  float spread=.18+.30*sqrt(max(z,0.))+.09*(1.-evolution.y);
+  bool hasFunnel=appearance.x>.002 && r<radius*1.92 && z>funnelBottom()-.16;
+  bool hasDust=appearance.y>.002 && z<.44 && r<spread*2.35;
+  if(!hasFunnel && !hasDust) return vec2(0.);
+  // Use a bounded radial phase offset so older frames do not produce tighter
+  // stripes solely because more turns have elapsed.
+  float a=atan(q.y,q.x)-tornado.z*.58+2.1*r;
+  vec3 wrapped=vec3(vec2(cos(a),sin(a))*r,z);
+  float layers=tex(wrapped*vec3(19.,19.,9.)+vec3(0.,0.,-evolution.x*.12));
+  float wisps=tex(wrapped*vec3(43.,43.,27.)+vec3(6.,0.,-evolution.x*.31));
+  float rim=.94+.22*sin(a+4.7*z)+.13*sin(2.*a-9.*z);
+  float edge=radius*(rim+.38*(layers-.5)+.14*(wisps-.5));
+  float bottom=funnelBottom()+.079*(layers-.5)+.046*sin(2.*a+3.*z);
+  float retraction=smoothstep(bottom-.08,bottom+.12,z);
+  float funnel=hasFunnel ? appearance.x*33.*(1.-smoothstep(edge*.56,edge*1.26,r))
+    *retraction*(1.-smoothstep(1.31,1.67,z))*(.55+.70*layers+.24*wisps) : 0.;
+  float dust=0.;
+  if(hasDust){
+    float puff=tex(wrapped*vec3(13.,13.,15.)+vec3(5.5,7.4,-evolution.x*.044));
+    float arc=.60+.40*sin(a+8.0*z+.8);
+    float spreadAtPuff=r/(spread*(.76+.58*puff));
+    float skirt=exp(-2.65*spreadAtPuff*spreadAtPuff)*(1.-smoothstep(2.,2.35,r/spread));
+    float lift=.047+.20*puff*puff+.084*arc;
+    dust=appearance.y*15.8*skirt*exp(-z/lift)
+      *(1.-smoothstep(.19,.44,z))*(.19+.74*puff+.28*arc+.20*wisps);
+  }
   return vec2(funnel,dust);
 }
 bool visibleAt(float z) {
@@ -204,23 +230,28 @@ bool visibleAt(float z) {
 }
 vec3 terrain(vec2 p,float distanceToEye) {
   vec2 q=vec2(dot(p,vec2(.92,.392)),dot(p,vec2(-.392,.92)));
-  vec2 parcel=q*vec2(1.1,1.4);
+  float regional=tex(vec3(p*.20,1.31));
+  float patchwork=smoothstep(.28,.62,regional);
+  vec2 parcel=q*vec2(.98,1.29);
+  float bank=tex(vec3(p*.33,8.1));
+  parcel+=vec2(.51,.33)*smoothstep(.30,.68,bank);
   vec2 cell=floor(parcel), f=fract(parcel);
-  float parcelTone=tex(vec3(cell*.79,9.14));
-  float regional=tex(vec3(p*.17,1.31));
-  float farming=smoothstep(.30,.54,regional);
-  vec3 grass=mix(vec3(.225,.274,.155),vec3(.355,.404,.214),tex(vec3(p*3.2,1.52)));
-  vec3 crop=mix(vec3(.288,.355,.170),vec3(.528,.479,.239),smoothstep(.24,.85,parcelTone));
-  float rows=sin((parcelTone>.46?q.x:q.y)*510.);
-  crop*=1.+.085*rows*exp(-distanceToEye*1.4);
-  vec3 soil=mix(grass,crop,farming*.83);
-  float road=1.-smoothstep(.007,.010+distanceToEye*.00018,abs(q.y-1.75-.038*sin(q.x*.72)));
-  float minor=1.-smoothstep(.003,.007+distanceToEye*.00012,abs(q.x-3.05));
-  float margin=1.-smoothstep(.008,.033,min(min(f.x,1.-f.x),min(f.y,1.-f.y)));
-  float trees=smoothstep(.50,.74,tex(vec3(p*71.,7.)))*margin*exp(-distanceToEye*.12);
-  soil=mix(soil,vec3(.16,.234,.116),trees*.80);
-  soil=mix(soil,vec3(.39,.374,.313),max(road,minor)*exp(-distanceToEye*.023));
-  soil*=.82+.36*tex(vec3(p*138.,8.76))*exp(-distanceToEye*.65);
+  // Occasionally join adjacent fields and vary parcel colors well away from the grid spacing.
+  vec2 group=mix(cell,floor(cell*.50)*2.,step(.54,bank));
+  float parcelTone=tex(vec3(group*.68,9.14));
+  float groundTexture=tex(vec3(p*3.2,1.52));
+  vec3 grass=mix(vec3(.236,.294,.170),vec3(.363,.403,.232),groundTexture);
+  vec3 crop=mix(vec3(.275,.331,.177),vec3(.456,.419,.257),smoothstep(.12,.95,parcelTone));
+  float rows=sin(dot(q,normalize(vec2(1.,.32)))*375.);
+  crop*=1.+.051*rows*exp(-distanceToEye*1.8);
+  vec3 soil=mix(grass,crop,patchwork*.72*exp(-distanceToEye*.009));
+  float road=1.-smoothstep(.006,.011+distanceToEye*.00018,abs(q.y-1.75-.044*sin(q.x*.61)));
+  float drainage=q.x+.96*sin(q.y*.31)+.39*sin(q.y*.86)-3.05;
+  float creek=1.-smoothstep(.014,.073,abs(drainage));
+  float thicket=smoothstep(.48,.78,tex(vec3(p*23.,7.)));
+  soil=mix(soil,vec3(.166,.239,.135),max(creek*.79,thicket*.42*(1.-patchwork))*exp(-distanceToEye*.058));
+  soil=mix(soil,vec3(.40,.372,.319),road*exp(-distanceToEye*.044));
+  soil*=.90+.19*tex(vec3(p*96.,8.76))*exp(-distanceToEye*.65);
   if(appearance.z>0. && phase.z>.01) {
     float cover=0.;
     for(int i=0;i<4;i++){
@@ -228,7 +259,7 @@ vec3 terrain(vec2 p,float distanceToEye) {
       vec3 shadowPoint=vec3(p+sun.xy*h/max(sun.z,.26),h);
       cover+=smoothstep(.04,.65,lookupCloud(shadowPoint).r);
     }
-    soil*=mix(1.,.48,clamp(cover*.49*appearance.z*phase.z,0.,1.));
+    soil*=mix(1.,.54,clamp(cover*.45*appearance.z*phase.z,0.,1.));
   }
   vec2 grid=abs(fract(p/5.+.5)-.5)*5.;
   if(options.y>.5) soil=mix(soil,vec3(.45,.68,.67),
@@ -243,14 +274,16 @@ void main() {
   float groundT=d.z<-.00001 ? -o.z/d.z : 1000.;
   float glare=max(0.,dot(d,sun));
   vec3 horizon=skyHorizon+sunlight*.072*pow(glare,6.);
-  vec3 bg=mix(horizon,skyZenith,pow(max(d.z,0.),.45));
+  vec3 bg=mix(horizon,skyZenith,pow(max(d.z,0.),.38));
   bg+=sunlight*(.11*pow(glare,32.)+.25*pow(glare,160.));
   if(groundT<525. && visibleAt(0.)) {
     vec3 land=terrain(o.xy+d.xy*groundT,groundT);
-    bg=mix(land,horizon,1.-exp(-groundT*(.013+.006*exp(-o.z*.41))));
+    bg=mix(land,horizon,1.-exp(-groundT*(.009+.013*exp(-o.z*.73))));
   }
   vec2 range=interval(o,d,boxMin,boxMax);
-  vec2 funnelBox=interval(o,d,vec3(tornado.xy-vec2(.87),0.),vec3(tornado.xy+vec2(.87),1.80));
+  float vortexMin=appearance.y>.002 ? 0. : max(0.,funnelBottom()-.15);
+  float vortexMax=appearance.x>.002 ? 1.68 : .44;
+  vec2 funnelBox=interval(o,d,vec3(tornado.xy-vec2(.73),vortexMin),vec3(tornado.xy+vec2(.73),vortexMax));
   bool cloudOn=appearance.z>.001 && phase.z>.001;
   bool vortexOn=(appearance.x>.002 || appearance.y>.002) && funnelBox.x<funnelBox.y;
   bool rainOn=options.z>0. && phase.w>.01;
@@ -273,8 +306,7 @@ void main() {
   float mu=dot(d,sun);
   float forward=.77+.27*pow(max(mu,0.),4.);
   float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-  // The 72 km box diagonal needs at most 300 Ultra steps. The 3.05 km
-  // vortex box needs at most another 436, even if every step is 7 m.
+  // Ultra uses 240 m storm steps. The compact vortex can take 10 m steps.
   for(int i=0;i<768;i++){
     if(t>=end || trans<.014) break;
     if(layerT<=t+.0001){
@@ -282,15 +314,16 @@ void main() {
       layerT=1.e5;
     }
     vec3 start=o+d*t;
-    float gapToCloud=cloudOn ? lookupCloud(start).b*5.55 : 3.;
+    vec3 startVapor=cloudOn ? lookupCloud(start) : vec3(0.,0.,.54);
+    float gapToCloud=startVapor.b*5.55;
     float dt=clamp(gapToCloud*.64,options.x,rainOn && start.z<9. ? 1.65 : 2.8);
     // Subdivide the compact vortex separately. At 30 m the step is about 7 m.
     if(vortexOn && t<funnelBox.y && t+dt>funnelBox.x) {
       if(t<funnelBox.x-.0001) dt=funnelBox.x-t;
       else {
-        float gap=length(start.xy-vortexCenter(start.z))-(.19+.31*pow(clamp(start.z/1.46,0.,1.),1.9));
-        if(appearance.y>.002 && start.z<.42) gap=min(gap,length(start.xy-tornado.xy)-.65);
-        dt=min(max(clamp(.007+t*.013,.007,.047),gap*.65),funnelBox.y-t);
+        float gap=length(start.xy-vortexCenter(start.z))-1.43*funnelRadius(start.z);
+        if(appearance.y>.002 && start.z<.48) gap=min(gap,length(start.xy-tornado.xy)-.55);
+        dt=min(max(clamp(.010+t*.016,.010,.065),gap*.47),funnelBox.y-t);
       }
     }
     dt=min(min(end-t,layerT-t),max(dt,.001));
@@ -302,7 +335,8 @@ void main() {
     float cloud=0.,rain=0.;
     vec3 light=shade;
     if(cloudOn && gapToCloud<2.4) {
-      vec3 vapor=lookupCloud(p);
+      // Fine vortex steps are much smaller than the atlas spacing.
+      vec3 vapor=dt<.064 ? startVapor : lookupCloud(p);
       cloud=appearance.z*vapor.r*2.5;
       float edge=smoothstep(.01,.35,cloud)*(1.-smoothstep(.64,1.8,cloud));
       float fine=0.;
@@ -314,46 +348,49 @@ void main() {
       if(cloud>.001) {
         float sunT=pow(clamp(vapor.g+.30*fine,.012,1.),appearance.z);
         float upper=smoothstep(1.05,9.7,p.z);
-        float scatter=.15*(1.-exp(-cloud*1.7))*mix(.58,1.08,upper);
-        light=shade*(.72+.52*upper)+sunlight*(forward*(.77+.10*upper)*sunT+scatter);
+        float scatter=.129*(1.-exp(-cloud*1.6))*mix(.54,1.17,upper);
+        light=shade*(.66+.59*upper)+sunlight*(forward*(.62+.25*upper)*sunT+scatter);
         light=mix(light,max(light,vec3(.29,.36,.42)),float(environment==3)*.34);
       }
     }
     if(rainOn && p.z<8.2){
-      float flank=lobe(p,vec3(flanks.xy+vec2(.14,.15)*p.z,2.95),vec3(6.5,4.2,5.27));
+      float flank=lobe(p,vec3(flanks.xy+vec2(.14,.15)*p.z,2.95),vec3(7.3,4.8,5.09));
       vec2 q=p.xy-flanks.zw-vec2(-.12,.08)*p.z;
       float rear=lobe(p,vec3(flanks.zw+vec2(-.12,.08)*p.z,1.62),vec3(2.57,1.64,3.60));
       vec2 hook=p.xy-tornado.xy;
       float wrap=.65-abs(length(hook*vec2(.83,1.))-2.15);
       wrap=min(wrap,min(-hook.y+.32,4.2-p.z))-.95*(1.-tornado.w);
-      float slot=exp(-dot(q-vec2(.87,-1.0),q-vec2(.87,-1.0))*.85);
-      float mask=max(flank,max(rear-slot*.92,wrap));
+      float slot=exp(-dot(q-vec2(1.1,-1.05),q-vec2(1.1,-1.05))*.63);
+      float mask=max(flank,max(rear-slot*1.17,wrap));
       if(mask>-.40) {
-        vec2 shaft=p.xy-p.z*vec2(.21,.14)-evolution.x*vec2(.021,.016);
-        float bands=.58*tex(vec3(shaft*vec2(3.1,2.2),p.z*.12))+.42*tex(vec3(shaft*8.1,p.z*.22));
-        rain=.64*options.z*phase.w*smoothstep(-.27,1.25,mask)*(.36+1.20*bands*bands)
-          *(1.-smoothstep(6.6,8.2,p.z));
+        vec2 shaft=p.xy-p.z*vec2(.27,.15)-evolution.x*vec2(.012,.009);
+        float curtain=tex(vec3(shaft*vec2(.91,1.65),p.z*.078));
+        float streaks=tex(vec3(shaft*vec2(4.1,6.1),p.z*.21));
+        float strands=smoothstep(.30,.82,curtain)*(.45+.85*streaks);
+        rain=.66*options.z*phase.w*smoothstep(-.19,.89,mask)*(.17+1.45*strands)
+          *(1.-smoothstep(6.35,8.2,p.z));
       }
     }
     vec2 vortex=vec2(0.);
     vec3 funnelLight=shade;
-    if(vortexOn && p.z<1.80 && length(p.xy-tornado.xy)<.87){
+    if(vortexOn && t>=funnelBox.x && t-dt<=funnelBox.y && p.z<vortexMax){
       vortex=vortexDensity(p);
       if(vortex.x>.001) {
-        float direct=exp(-.052*vortexDensity(p+sun*.045).x-.048*vortexDensity(p+sun*.115).x);
-        vec3 q=vec3(p.xy-vortexCenter(p.z),0.);
-        float side=.52+.48*clamp(dot(normalize(q+vec3(.00001)),sun)+.32,0.,1.);
-        float underWall=appearance.z*appearance.w*smoothstep(.64,1.48,p.z);
-        funnelLight=shade*1.04+sunlight*(.10+.49*direct)*side*(1.-.70*underWall);
+        vec2 q=p.xy-vortexCenter(p.z);
+        float side=dot(normalize(q+vec2(.00001)),sun.xy);
+        float opticalPath=funnelRadius(p.z)*clamp(1.05-1.25*side,.18,1.85);
+        float direct=exp(-opticalPath*(3.+.47*vortex.x));
+        float underWall=appearance.z*appearance.w*smoothstep(.57,1.37,p.z);
+        funnelLight=shade*1.12+sunlight*(.09+.39*direct)*(1.-.76*underWall);
       }
     }
     float den=cloud+rain+vortex.x+vortex.y;
     if(den>.0001) {
       vec3 rainLight=mix(shade,skyHorizon,.49)*mix(.77,1.10,smoothstep(0.,7.,p.z));
-      vec3 dustLight=mix(vec3(.209,.158,.111),vec3(.51,.395,.276),sun.z);
+      vec3 dustLight=mix(vec3(.235,.195,.145),vec3(.47,.386,.290),sun.z);
       dustLight*=.74+.38*smoothstep(.0,.30,p.z);
       vec3 lit=(cloud*light+rain*rainLight+vortex.x*funnelLight+vortex.y*dustLight)/den;
-      lit=mix(lit,horizon,1.-exp(-distanceToEye*(.005+.003*exp(-p.z*.41))));
+      lit=mix(lit,horizon,1.-exp(-distanceToEye*(.0035+.007*exp(-p.z*.62))));
       float alpha=1.-exp(-den*dt);
       accum+=trans*alpha*lit;
       trans*=1.-alpha;
@@ -364,7 +401,7 @@ void main() {
 }`;
 
 export const lighting = {
-  afternoon: [[-.40,-.69,.62],[1.00,.96,.87],[.20,.40,.64],[.58,.69,.75],[.195,.233,.281],0],
+  afternoon: [[-.40,-.69,.62],[1.00,.96,.87],[.25,.42,.63],[.65,.74,.79],[.173,.204,.248],0],
   evening: [[-.82,-.54,.18],[1.0,.72,.47],[.28,.42,.64],[.76,.65,.54],[.235,.251,.34],1],
   overcast: [[-.39,-.54,.75],[.50,.57,.63],[.35,.44,.54],[.60,.66,.70],[.248,.29,.35],2],
   scientific: [[-.49,-.51,.70],[.81,.88,.97],[.20,.29,.40],[.40,.47,.53],[.26,.32,.38],3],
@@ -428,7 +465,7 @@ export function createVolume(renderer) {
       uniforms.tornado.value.set(state.x / 1000, state.y / 1000, state.vortexPhase, state.occlusion);
       uniforms.appearance.value.set(config.funnel ? state.funnel : 0, config.dust ? state.dust : 0,
         config.clouds ? config.cloudOpacity : 0, state.low);
-      const [forward, rear] = state.drafts.slice(1, 3);
+      const forward = state.drafts[1], rear = state.drafts[2];
       uniforms.flanks.value.set(forward[0] / 1000, forward[1] / 1000, rear[0] / 1000, rear[1] / 1000);
       uniforms.evolution.value.set(state.seconds, state.vortex,
         state.occlusion * Math.min(1, (1 - state.vortex) * 1.65), state.radius / 1000);

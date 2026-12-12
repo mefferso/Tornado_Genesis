@@ -131,3 +131,22 @@ test('tornado winds can be suppressed independently of condensation and debris',
   assert.equal(without.drafts[4][5], 0);
   assert.deepEqual(without.rotations[2], original.rotations[2]);
 });
+
+test('tour resolution starts capped, drops quickly, and recovers only with sustained fast frames', async () => {
+  const { createTourBudget } = await import('../src/renderBudget.js');
+  const budget = createTourBudget();
+  const ratio = () => budget.ratio(1440, 600, false);
+  assert.equal(ratio(), .46);
+  assert.ok(budget.ratio(3840, 2160, false) ** 2 * 3840 * 2160 <= 195001);
+  budget.sample(200, 200);
+  assert.equal(ratio(), .46);
+  budget.sample(200, 400);
+  assert.equal(ratio(), .32);
+  for (let frame = 0; frame < 30; frame++) budget.sample(18, 3000 + 18 * frame);
+  budget.rest();
+  for (let frame = 0; frame < 35; frame++) budget.sample(18, 5000 + 18 * frame);
+  assert.equal(ratio(), .32);
+  budget.sample(18, 5700);
+  assert.equal(ratio(), .39);
+  assert.equal(budget.ratio(1440, 600, true), .32);
+});

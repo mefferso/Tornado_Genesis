@@ -4,6 +4,7 @@
 | --- | --- |
 | `index.html`, `src/style.css` | Workstation layout, accessible controls and responsive panels |
 | `src/main.js` | UI, active time, scene orchestration, diagnostic invalidation and overlays |
+| `src/tour.js`, `public/tour/` | Five introductory stops, visual layer choices, explanations and stills captured from the live renderer |
 | `src/timeline.js` | Elapsed time, 12 instructional stages, stage references and deterministic playback |
 | `src/atmosphere.js` | Provider, wind profile, analytic drafts and rotations, coordinate conversions and shared derivative calculations |
 | `src/volume.js` | WebGL 2 volume rendering, GPU cloud density and sunlight cache, terrain, optical-depth compositing, and separate vortex-scale sampling |
@@ -26,3 +27,7 @@ Natural overlays use a depth prepass and a color pass at the closest diagnostic 
 Instantaneous streamlines use a fixed snapshot and can include constant storm translation. The moving markers and dashes along those streamlines indicate direction. Forward parcel paths sample future provider snapshots with a midpoint integrator in the storm-relative frame and stop at the ceiling, ground or case endpoint.
 
 Camera navigation, workspace layer preferences and instructional progression are managed separately from provider time. Camera bookmarks store position, target and field of view in local browser storage.
+
+The introductory tour shares the renderer, provider and clock with the original workstation demonstration. Entering a stop sets its time and camera once. Playback clamps to the selected stop's end. The close tornado clips run at 20× simulated time before the frame-time cap, while the storm-scale clips use 35×. Replay seeks to the stop's opening sample and waits for explicit playback with reduced motion. The two tornado stops have direct checkpoint selectors. Wind comparison freezes playback at its current sample and overrides only the rendered funnel and circulation layers. Tour configuration overrides visibility and overlays at render time, so the workstation's input settings, time and camera can be restored on exit. Without WebGL 2 the same tour loads locally hosted stills and retains stop navigation and the wind comparison.
+
+Resuming the introduction restores its previous time, view and comparison state separately from the full lab bookmark. Tour graphics quality has a separate Balanced/Low setting. Still mode uses the same checkpoint metadata and has no motion controls. The compact layout allows the page to scroll around the scene and preserves the minimum scene size.
