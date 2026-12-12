@@ -5,6 +5,7 @@ import { cameras, createNavigation } from './navigation.js';
 import { createVolume, morphologies } from './volume.js';
 import { createDiagnostics, fields, fieldRegions } from './diagnostics.js';
 import { flowScales } from './flow.js';
+import { tourStops } from './tour.js';
 import { advanceTime, boundedTime, duration, formatTime, references, stageAt, stages } from './timeline.js';
 
 const el = id => document.getElementById(id);
@@ -25,15 +26,15 @@ const presets = {
 };
 const quality = { Low: [.46, .43, 2], Balanced: [.67, .36, 3], High: [.85, .29, 4], Ultra: [1, .24, 4] };
 const features = [
-  ['Updraft tower', s => [340,205,s.top * 545], s => s.convection > .19 && check('clouds')],
-  ['Overshooting top', s => [3300,3150,(s.top + 1.95) * 1000], s => s.convection > .84 && check('clouds')],
-  ['Anvil', s => [14600,9200,s.top * 1000], s => s.convection > .62 && check('clouds')],
-  ['Forward-flank precipitation', () => [11200,6200,3100], s => s.outflow > .30 && check('rain')],
-  ['Rain-free base', () => [1500,-1900,1250], s => s.convection > .60 && check('clouds')],
+  ['Updraft tower', s => [340,205,s.top * 545], (s, c) => s.convection > .19 && c.clouds],
+  ['Overshooting top', s => [3300,3150,(s.top + 1.95) * 1000], (s, c) => s.convection > .84 && c.clouds],
+  ['Anvil', s => [14600,9200,s.top * 1000], (s, c) => s.convection > .62 && c.clouds],
+  ['Forward-flank precipitation', () => [11200,6200,3100], (s, c) => s.outflow > .30 && c.rain],
+  ['Rain-free base', () => [1500,-1900,1250], (s, c) => s.convection > .60 && c.clouds],
   ['Rear-flank downdraft', s => [-4200 + s.occlusion * 4900,480 - s.occlusion * 3650,1300], s => s.outflow > .46],
-  ['Wall cloud', s => [s.x + 200,s.y + 260,850], s => s.low > .64 && check('clouds')],
-  ['Tornado circulation', s => [s.x,s.y,185], s => s.tornadoWind > .26 && check('circulation')],
-  ...[5,10,15].map(km => [km + ' km AGL', () => [-390,0,km * 1000], () => check('axes')]),
+  ['Wall cloud', s => [s.x + 200,s.y + 260,850], (s, c) => s.low > .64 && c.clouds],
+  ['Tornado circulation', s => [s.x,s.y,185], (s, c) => s.tornadoWind > .26 && c.circulation],
+  ...[5,10,15].map(km => [km + ' km AGL', () => [-390,0,km * 1000], (s, c) => c.axes]),
 ];
 const annotations = features.map(([label]) => {
   const node = document.createElement('span');
@@ -65,6 +66,13 @@ let stageIndex = -1;
 let config;
 let dirty = true;
 let lastDiagnosticTime = -Infinity;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let tourIndex = -1;
+let labTime = time;
+let camera = null;
+let stillMode = false;
+const inLab = () => document.body.dataset.view === 'lab';
+const inTour = () => tourIndex >= 0;
 const guidedStops = [
   [0,'inflow','horizontal',500], [2,'inflow','tilting',6500], [3,'wide','zeta',9000],
   [5,'rear','w',4500], [6,'surface','zeta',500], [7,'meso','zeta',2600],
@@ -99,8 +107,9 @@ button('show-panels', () => showPanels(true));
 const boundedNumber = (id, min, max, fallback) => Math.max(min, Math.min(max, number(id) || fallback));
 
 function syncConfig(custom = false) {
-  if (provider.includeTornadoWind !== check('tornado-wind')) {
-    provider.includeTornadoWind = check('tornado-wind');
+  const includeWind = !inLab() || check('tornado-wind');
+  if (provider.includeTornadoWind !== includeWind) {
+    provider.includeTornadoWind = includeWind;
     state = provider.atTime(time);
   }
   config = {};
@@ -120,6 +129,21 @@ function syncConfig(custom = false) {
     isoTop: boundedNumber('iso-top', 50, 16000, 2200), isoOpacity: number('iso-opacity') / 100,
     isoPositive: value('iso-positive'), isoNegative: value('iso-negative'),
   });
+  if (!inLab()) {
+    Object.assign(config, {
+      clouds: true, rain: true, funnel: true, dust: true,
+      cloudOpacity: 1, rainOpacity: .75, lighting: 'afternoon', morphology: 0,
+      ...Object.fromEntries(modeLayers.filter(id => !['clouds', 'rain'].includes(id)).map(id => [id, false])),
+      clip: 0, trails: true, groundFlow: false, flowMode: 'streamlines',
+      flowColor: 'region', flowDensity: 34, flowLength: 62, flowWidth: 2, flowOpacity: .68,
+    });
+    const stop = tourStops[tourIndex];
+    Object.assign(config, stop?.layers);
+    if (inTour() && check('tour-wind')) {
+      config.funnel = false;
+      config.circulation = config.xray = true;
+    }
+  }
   dirty = true;
   if (custom) el('preset').value = 'custom';
   el('slice-preview').hidden = !config.slice;
@@ -170,6 +194,7 @@ function updateDisplay() {
   el('seek').value = Math.floor(time);
   el('time').textContent = formatTime(time);
   el('seek').setAttribute('aria-valuetext', formatTime(time));
+  if (inTour()) el('tour-time').textContent = formatTime(time);
   if (index === stageIndex) return;
   const [, label, headline, story, guide, , ref] = stages[index];
   const [reference, doi] = references[ref];
@@ -198,10 +223,87 @@ function setPlaying(active) {
   playing = active;
   el('play').innerHTML = playing ? '❚❚ <span>Pause</span>' : '▶ <span>Play</span>';
   el('play').setAttribute('aria-pressed', String(playing));
+  el('tour-play').textContent = playing ? 'Pause' : 'Play';
+  el('tour-play').setAttribute('aria-pressed', String(playing));
 }
 function togglePlay() {
-  if (!playing && time >= duration) seek(0);
+  const stop = tourStops[tourIndex];
+  if (!playing && time >= (stop ? stop.end * 60 : duration)) seek(stop ? stop.minute * 60 : 0);
   setPlaying(!playing);
+}
+function updateTourWind() {
+  const stop = tourStops[tourIndex];
+  const wind = inTour() && check('tour-wind');
+  if (stop) el('tour-story').textContent = wind ? stop.windLook : stop.look;
+  el('tour-wind-help').hidden = !wind;
+  if (stillMode) {
+    const frame = stop ?? tourStops[0];
+    el('tour-image').src = import.meta.env.BASE_URL + 'tour/' + frame.id + (wind ? '-wind' : '') + '.webp';
+    el('tour-image').alt = wind ? frame.windAlt : frame.alt;
+    el('tour-caption').textContent = frame.title + ' · Still image (WebGL 2 unavailable)';
+  }
+  syncConfig();
+}
+function showTourStop(index) {
+  document.body.dataset.view = 'tour';
+  tourIndex = index;
+  const stop = tourStops[index];
+  document.querySelector('.tour').hidden = false;
+  setPlaying(false);
+  seek(stop.minute * 60);
+  el('tour-title').textContent = stop.title;
+  el('tour-back').disabled = index === 0;
+  el('tour-next').disabled = index === tourStops.length - 1;
+  el('tour-wind-control').hidden = stop.id !== 'tornado';
+  el('tour-wind').checked = false;
+  updateTourWind();
+  camera?.frameTour(stop.camera);
+  el('tour-title').focus({ preventScroll: true });
+}
+function startTour() {
+  if (inLab()) {
+    labTime = time;
+    camera?.saveLab();
+    document.body.classList.remove('hide-panels');
+    el('show-panels').hidden = true;
+  }
+  showTourStop(0);
+}
+button('start-tour', startTour);
+button('reopen-tour', startTour);
+button('tour-back', () => showTourStop(tourIndex - 1));
+button('tour-next', () => showTourStop(tourIndex + 1));
+button('tour-play', togglePlay);
+button('tour-replay', () => {
+  const stop = tourStops[tourIndex];
+  seek((stop.replayMinute ?? stop.minute) * 60);
+  setPlaying(!reducedMotion.matches);
+});
+on('tour-wind', 'change', updateTourWind);
+button('open-lab', () => {
+  document.body.dataset.view = 'lab';
+  tourIndex = -1;
+  document.querySelector('.tour').hidden = true;
+  el('tour-wind').checked = false;
+  setPlaying(false);
+  seek(labTime);
+  syncConfig();
+  camera?.restoreLab();
+  el('reopen-tour').focus();
+});
+function showStills() {
+  stillMode = true;
+  setPlaying(false);
+  el('loading').hidden = true;
+  el('viewport-error').hidden = false;
+  el('viewport-error').textContent = 'Interactive 3D is unavailable. Explore the tour with still images.';
+  el('tour-still').hidden = false;
+  el('storm').hidden = true;
+  el('tour-play').disabled = el('tour-replay').disabled = el('open-lab').disabled = true;
+  if (inLab()) {
+    document.body.classList.remove('hide-panels');
+    showTourStop(0);
+  } else updateTourWind();
 }
 for (const [i, [minute, label]] of stages.entries()) {
   const node = document.createElement('button');
@@ -259,6 +361,15 @@ document.addEventListener('fullscreenchange', () => {
 });
 window.addEventListener('keydown', event => {
   if (event.target.matches('input, select, textarea, button') || el('about').open || event.ctrlKey || event.metaKey) return;
+  if (!inLab()) {
+    const actions = inTour() && { Space: 'tour-play', ArrowLeft: 'tour-back', ArrowRight: 'tour-next' };
+    const control = actions && el(actions[event.code]);
+    if (control && !control.hidden && !control.disabled && !event.repeat) {
+      event.preventDefault();
+      control.click();
+    }
+    return;
+  }
   const action = { Space: 'play', ArrowLeft: 'back', ArrowRight: 'next', KeyR: 'reset', KeyF: 'fullscreen', KeyH: el('show-panels').hidden ? 'hide-panels' : 'show-panels' }[event.code];
   if (action && !event.repeat) {
     event.preventDefault();
@@ -268,7 +379,12 @@ window.addEventListener('keydown', event => {
 
 function prepareView() {
   const canvas = el('storm');
-  const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: false });
+  const context = canvas.getContext('webgl2', { antialias: false });
+  if (!context) {
+    showStills();
+    return null;
+  }
+  const renderer = new T.WebGLRenderer({ canvas, context, antialias: false, alpha: false });
   renderer.autoClear = false;
   const camera = new T.PerspectiveCamera(53, 1, .001, 230);
   const scene = new T.Scene();
@@ -280,10 +396,21 @@ function prepareView() {
   const diagnostics = createDiagnostics(provider, scene, el('slice-map'));
   const nav = createNavigation(camera, canvas);
   nav.preset('survey', state, true);
+  let labView = nav.bookmark();
+  let labTracking = 'none';
+  function frameTour(id) {
+    nav.setMode('orbit');
+    camera.fov = 53;
+    camera.updateProjectionMatrix();
+    const viewport = el('viewport');
+    const aspect = viewport.clientWidth / viewport.clientHeight;
+    const distanceScale = id === 'survey' ? Math.max(.85, Math.min(1.8, 1.12 / aspect)) : 1;
+    nav.preset(id, state, reducedMotion.matches, distanceScale);
+  }
   function chooseCamera(id) {
     el('camera').value = id;
     el('tracking').value = 'none';
-    nav.preset(id, state);
+    nav.preset(id, state, reducedMotion.matches);
     el('view-label').textContent = cameras[id][0].toUpperCase();
   }
   on('camera', 'change', () => chooseCamera(value('camera')));
@@ -391,7 +518,8 @@ function prepareView() {
     if (document.activeElement !== el('camera-alt')) el('camera-alt').value = altitude;
     el('view-alt').textContent = altitude < 1000 ? altitude + ' m AGL' : (altitude / 1000).toFixed(3) + ' km AGL';
     const placed = [];
-    features.forEach(([, position, enabled], i) => {
+    const tourLabels = tourStops[tourIndex]?.labels;
+    features.forEach(([label, position, enabled], i) => {
       const point = position(state);
       const [, , z] = point;
       projected.set(...toRender(...point));
@@ -400,7 +528,8 @@ function prepareView() {
       projected.project(camera);
       const overlaps = placed.some(([a,b]) => Math.abs(a - projected.x) < .23 && Math.abs(b - projected.y) < .10);
       const clip = config.clip && (config.clip > 0 ? z > config.altitude : z < config.altitude);
-      const show = (i >= features.length - 3 || check('labels')) && enabled(state) && !clip && front && !overlaps
+      const requested = inLab() ? i >= features.length - 3 || check('labels') : tourLabels?.includes(label);
+      const show = requested && enabled(state, config) && !clip && front && !overlaps
         && Math.abs(projected.x) < .84 && Math.abs(projected.y) < .86;
       const node = annotations[i];
       node.hidden = !show;
@@ -439,26 +568,28 @@ function prepareView() {
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     renderer.setAnimationLoop(null);
-    el('loading').hidden = true;
-    el('viewport-error').hidden = false;
-    el('viewport-error').textContent = 'WebGL context was lost. Reload to rebuild the 3D scene.';
+    showStills();
   });
   let lastFrame = 0, fpsOrigin = null, frameCount = 0, lastRebuild = 0, lastSurface = -Infinity;
   renderer.setAnimationLoop(now => {
     const elapsed = lastFrame ? (now - lastFrame) / 1000 : 0;
     lastFrame = now;
     if (playing) {
-      time = advanceTime(time, Math.min(elapsed, .20) * Number(value('play-speed')), check('loop'));
+      const stop = tourStops[tourIndex];
+      const speed = stop ? 35 : Number(value('play-speed'));
+      const end = stop ? stop.end * 60 : duration;
+      const loop = !stop && check('loop');
+      time = Math.min(end, advanceTime(time, Math.min(elapsed, .20) * speed, loop));
       state = provider.atTime(time);
-      if (time >= duration && !check('loop')) setPlaying(false);
+      if (time >= end && !loop) setPlaying(false);
       updateDisplay();
     }
     resize();
-    if (guided >= 0) {
+    if (inLab() && guided >= 0) {
       const currentStop = guidedStops.findLastIndex(([stage]) => stage <= stageIndex);
       if (currentStop !== guided) selectGuided(currentStop, false);
     }
-    nav.frame(Math.min(elapsed, .12), Number(value('movement')), state, check('cinematic'), Math.min(elapsed, .35));
+    nav.frame(Math.min(elapsed, .12), Number(value('movement')), state, inLab() && check('cinematic'), Math.min(elapsed, .35));
     const exactFrame = dirty || !playing;
     const rebuild = dirty || Math.abs(time - lastDiagnosticTime) >= 5 && now - lastRebuild >= (config.slice ? 430 : 155);
     const rebuildSurface = dirty || now - lastSurface > 1800 && rebuild;
@@ -515,14 +646,24 @@ function prepareView() {
       frameCount = 0;
     }
   });
+  return {
+    frameTour,
+    saveLab() {
+      labView = nav.bookmark();
+      labTracking = value('tracking');
+    },
+    restoreLab() {
+      nav.setMode(value('navigation'));
+      nav.restore(labView);
+      if (labTracking !== 'none') nav.setTracking(labTracking, state, false);
+    },
+  };
 }
 syncConfig();
 updateDisplay();
 try {
-  prepareView();
+  camera = prepareView();
 } catch (error) {
   console.error(error);
-  el('loading').hidden = true;
-  el('viewport-error').hidden = false;
-  el('viewport-error').textContent = 'The 3D scene requires WebGL 2. Enable hardware acceleration or try another browser.';
+  showStills();
 }

@@ -7,7 +7,7 @@
   <title>Tornadogenesis Laboratory</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23101824'/%3E%3Cpath d='M9 18c1-7 15-10 20-4s-5 10-13 11c-4 1-5 5 1 6m-5-13c6-4 14-3 13 1-2 4-12 2-16 8' fill='none' stroke='%2384e4e1' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
-<body>
+<body data-view="welcome">
   <header class="masthead">
     <div class="brand">
       <svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5" fill="none" stroke="currentColor" opacity=".35"/><path d="M10 19c0-6 7-9 13-8 5 1 7 4 5 7-2 4-13 3-13 7 0 2 2 3 6 2M12 15c6-3 12-2 13 0 2 4-7 3-12 5-5 2-4 6 1 9M25 23c5-1 8-5 7-8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/></svg>
@@ -17,6 +17,7 @@
   </header>
 
   <div class="toolbar" aria-label="Camera controls">
+    <button id="reopen-tour" type="button">Start the tour</button>
     <label>Workspace<select id="mode-select"><option value="immersive">Immersive</option><option value="science">Scientific</option><option value="hybrid">Hybrid</option></select></label>
     <label>Camera<select id="camera"></select></label>
     <label>Navigation<select id="navigation"><option value="orbit">Orbit / pan</option><option value="fly">Fly-through</option></select></label>
@@ -82,7 +83,11 @@
     <section id="viewport" class="viewport" aria-label="Interactive 3D view">
       <canvas id="storm" aria-label="3D supercell visualization" tabindex="0"></canvas>
       <div id="loading" class="viewport-message" role="status">Loading the atmospheric scene…</div>
-      <div id="viewport-error" class="viewport-message" role="alert" hidden></div>
+      <div id="viewport-error" class="sr-only" role="status" hidden></div>
+      <figure id="tour-still" hidden>
+        <img id="tour-image" alt="">
+        <figcaption id="tour-caption"></figcaption>
+      </figure>
       <div class="view-top">
         <div class="view-status"><span id="view-label">FULL SUPERCELL</span><small id="view-frame">STORM-RELATIVE FRAME</small><small class="mobile-source">PROCEDURAL TRAINING CASE</small></div>
         <div class="compass" aria-label="Camera compass">
@@ -145,6 +150,34 @@
     </aside>
   </main>
 
+  <section class="welcome" aria-labelledby="welcome-title">
+    <div>
+      <h2 id="welcome-title">How does a tornado form?</h2>
+      <p>Explore one idealized supercell. Drag to look around. Scroll or pinch to zoom.</p>
+    </div>
+    <div class="tour-actions">
+      <button class="primary" id="start-tour" type="button">Start the tour</button>
+      <button id="open-lab" type="button">Open full lab</button>
+    </div>
+  </section>
+
+  <section class="tour" aria-label="Guided tour" hidden>
+    <h2 id="tour-title" tabindex="-1"></h2>
+    <details id="tour-look" open>
+      <summary>Look for…</summary>
+      <p id="tour-story"></p>
+    </details>
+    <div class="tour-controls">
+      <label id="tour-wind-control" class="check" hidden><input type="checkbox" id="tour-wind"> Show the wind</label>
+      <output id="tour-time" aria-label="Elapsed simulation time"></output>
+      <button id="tour-back" type="button">Back</button>
+      <button class="primary" id="tour-play" type="button" aria-pressed="false">Play</button>
+      <button id="tour-replay" type="button">Replay</button>
+      <button class="primary" id="tour-next" type="button">Next</button>
+    </div>
+    <p id="tour-wind-help" hidden>The orange guide marks the spinning air down to the ground. Dust is shown separately.</p>
+  </section>
+
   <footer class="timeline" aria-label="Storm lifecycle timeline">
     <div class="timeline-top">
       <div class="playback">
@@ -166,7 +199,7 @@
     <p>This is a conceptual right-moving supercell with procedural, quantitative wind fields. The lifecycle prescribes the appearance and evolution of kinematic features. It does not solve the governing equations.</p>
     <p>Vorticity, convergence, tilting and stretching are finite-difference diagnostics of one wind field. Cloud, rain, condensation, outflow geometry and surface debris are qualitative. The circulation guide outlines the prescribed radius of peak azimuthal speed in the tornado component.</p>
     <p>Flow markers travel along streamlines calculated on a frozen-time velocity field. Particle spacing and animation speed do not represent parcel observations or time-dependent trajectories.</p>
-    <p>The lifecycle is one training example. Different storms can organize near-ground rotation through different pathways.</p>
+    <p>This is one idealized teaching example. It contains no replay of an observed tornado. Many supercells never produce a tornado, and the ones that do can develop it in different ways. The width or length of visible condensation and the amount of dust or debris cannot tell you the tornado’s intensity.</p>
     <h3>Navigation</h3>
     <p>Orbit with a left drag, pan with a right drag and zoom with the scroll wheel. In fly-through use drag to look. WASD moves the camera, Q/E lowers/raises it, R resets and F opens fullscreen. Space controls playback. Left/right arrows step the timeline when a control is unfocused.</p>
     <h3>Research</h3><ul id="references"></ul>

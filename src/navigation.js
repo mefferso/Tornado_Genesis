@@ -68,7 +68,9 @@ export function createNavigation(camera, canvas) {
       orbit.update();
     }
   };
-  const preset = (id, state, immediate = false) => {
+  const preset = (id, state, immediate = false, distanceScale = 1) => {
+    transition = null;
+    orbit.autoRotate = false;
     tracking = 'none';
     anchor = null;
     const [, p, look] = cameras[id];
@@ -81,6 +83,8 @@ export function createNavigation(camera, canvas) {
       }
     }
     if (id === 'level') position.y = target.y = camera.position.y;
+    position.sub(target).multiplyScalar(distanceScale).add(target);
+    position.y = Math.max(.002, position.y);
     if (immediate) {
       camera.position.copy(position);
       orbit.target.copy(target);
@@ -94,8 +98,8 @@ export function createNavigation(camera, canvas) {
     transition = { position, target, from: camera.position.clone(), startTarget, progress: 0 };
   };
   canvas.addEventListener('pointerdown', event => {
-    if (mode !== 'fly') return;
     transition = null;
+    if (mode !== 'fly') return;
     canvas.setPointerCapture(event.pointerId);
     drag = [event.clientX, event.clientY];
   });
@@ -120,6 +124,7 @@ export function createNavigation(camera, canvas) {
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', () => keys.clear());
   canvas.addEventListener('wheel', event => {
+    transition = null;
     if (mode !== 'fly') return;
     event.preventDefault();
     camera.getWorldDirection(forward);
@@ -127,11 +132,11 @@ export function createNavigation(camera, canvas) {
   }, { passive: false });
   return {
     altitude, setAltitude, preset, setMode,
-    setTracking(value, state) {
+    setTracking(value, state, reframe = true) {
       tracking = value;
       transition = null;
       anchor = tracking === 'none' ? null : targetOf(state, new Vector3());
-      if (anchor) {
+      if (anchor && reframe) {
         orbit.target.copy(anchor);
         camera.lookAt(anchor);
       }

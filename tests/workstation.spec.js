@@ -15,6 +15,7 @@ test('production assets, rendered views, camera, slicing, and timeline', async (
   expect(response.ok()).toBe(true);
   await expect(page.locator('#loading')).toBeHidden();
   await expect(page.locator('#viewport-error')).toBeHidden();
+  await page.getByRole('button', { name: 'Open full lab' }).click();
   // SwiftShader throughput differs across hosted runners. Exercise the low-cost
   // render path before waiting for the frame-rate counter to accumulate samples.
   await page.locator('#quality').selectOption('Low');
@@ -25,6 +26,8 @@ test('production assets, rendered views, camera, slicing, and timeline', async (
   await page.locator('#stage').selectOption('10');
   await expect(page.locator('#time')).toHaveText('70:00');
   await expect(page.locator('#story-title')).toHaveText('A surface-connected vortex');
+  await expect(page.locator('#camera')).toHaveValue('survey');
+  await expect(page.locator('#view-alt')).toHaveText('8.100 km AGL');
   await page.locator('#camera').selectOption('tornado');
   await expect(page.locator('#view-alt')).toHaveText('190 m AGL', { timeout: 15000 });
   await page.locator('#suggested').click();
@@ -76,6 +79,7 @@ test('mobile layout keeps the viewport and controls reachable', async ({ page })
   await page.goto('./');
   await expect(page.locator('#loading')).toBeHidden();
   await expect(page.locator('#viewport-error')).toBeHidden();
+  await page.getByRole('button', { name: 'Open full lab' }).click();
   await expect(page.locator('#storm')).toBeVisible();
   await page.locator('#stage').selectOption('0');
   await expect(page.locator('#story-title')).toHaveText('Before the storm');
@@ -87,6 +91,7 @@ test('workspace modes, 2 m camera, guided stops, and 3D fields preserve the time
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.goto('./');
+  await page.getByRole('button', { name: 'Open full lab' }).click();
   await page.locator('#quality').selectOption('Low');
   await page.locator('#camera').selectOption('eye');
   await expect(page.locator('#view-alt')).toHaveText('2 m AGL', { timeout: 25000 });
@@ -120,4 +125,112 @@ test('workspace modes, 2 m camera, guided stops, and 3D fields preserve the time
   await expect(page.locator('#view-alt')).toHaveText('22.000 km AGL');
   await expect(page.locator('#time')).toHaveText('14:00');
   expect(errors).toEqual([]);
+});
+
+test('one-action tour frames each stop and keeps the full lab state', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.goto('./');
+  await expect(page.locator('#loading')).toBeHidden();
+  await expect(page.locator('#stage')).toBeHidden();
+  await page.getByRole('button', { name: 'Start the tour' }).click();
+  await expect(page.getByRole('heading', { name: 'See the whole supercell' })).toBeFocused();
+  await expect(page.locator('#tour-time')).toHaveText('46:00');
+  for (let i = 0; i < 3; i++) await page.locator('#tour-next').click();
+  await expect(page.locator('#tour-time')).toHaveText('70:00');
+  await page.locator('#tour-wind').check();
+  await expect(page.locator('#tour-story')).toContainText('wind is still there');
+  await expect(page.locator('#tornado-wind')).toBeChecked();
+  await page.locator('#tour-replay').click();
+  await expect(page.locator('#tour-play')).toHaveText('Pause');
+  await page.locator('#tour-play').click();
+  await expect(page.locator('#tour-play')).toHaveText('Play');
+  await page.locator('#tour-next').click();
+  await expect(page.locator('#tour-next')).toBeDisabled();
+  await page.locator('#tour-back').click();
+  await expect(page.locator('#tour-time')).toHaveText('70:00');
+  await expect(page.locator('#tour-wind')).not.toBeChecked();
+  await page.locator('#open-lab').click();
+  await expect(page.locator('#time')).toHaveText('59:00');
+  await page.locator('#quality').selectOption('Low');
+  await page.locator('#stage').selectOption('10');
+  await page.locator('#camera').selectOption('tornado');
+  await expect(page.locator('#view-alt')).toHaveText('190 m AGL');
+  await page.locator('#funnel').uncheck();
+  await page.locator('#reopen-tour').click();
+  await page.locator('#open-lab').click();
+  await expect(page.locator('#time')).toHaveText('70:00');
+  await expect(page.locator('#view-alt')).toHaveText('190 m AGL');
+  await expect(page.locator('#funnel')).not.toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test('phone tour keeps the scene visible and supports touch orbit and pinch', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto('./');
+    await expect(page.locator('#loading')).toBeHidden();
+    await page.locator('#start-tour').tap();
+    for (let i = 0; i < 3; i++) await page.locator('#tour-next').tap();
+    await page.locator('#tour-replay').tap();
+    await expect(page.locator('#tour-time')).toHaveText('64:00');
+    await expect(page.locator('#tour-play')).toHaveText('Play');
+    await page.locator('#tour-back').tap();
+    await page.locator('#tour-next').tap();
+    const canvas = page.locator('#storm');
+    const rect = await canvas.boundingBox();
+    expect(rect.height).toBeGreaterThan(420);
+    await expect(page.locator('#tour-next')).toBeInViewport({ ratio: 1 });
+    await page.locator('#tour-look summary').tap();
+    await expect(page.locator('#tour-story')).toBeHidden();
+    const session = await context.newCDPSession(page);
+    const touch = (type, points = []) => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+    const shot = () => canvas.screenshot();
+    const [x, y] = [Math.round(rect.width / 2), Math.round(rect.y + rect.height / 2)];
+    const initial = await shot();
+    await touch('touchStart', [[x,y]]);
+    await touch('touchMove', [[x+48,y+29]]);
+    await touch('touchEnd');
+    await expect.poll(async () => (await shot()).equals(initial)).toBe(false);
+    const orbited = await shot();
+    await touch('touchStart', [[x-35,y],[x+35,y]]);
+    await touch('touchMove', [[x-75,y],[x+75,y]]);
+    await touch('touchEnd');
+    await expect.poll(async () => (await shot()).equals(orbited)).toBe(false);
+    await expect(page.locator('#tour-time')).toHaveText('70:00');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally {
+    await context.close();
+  }
+});
+
+test('missing WebGL 2 provides the full still-image tour', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (name, ...args) {
+      return name === 'webgl2' ? null : original.call(this, name, ...args);
+    };
+  });
+  await page.goto('./');
+  await expect(page.locator('#viewport-error')).toContainText('Interactive 3D is unavailable');
+  await expect(page.locator('#storm')).toBeHidden();
+  await expect(page.locator('#open-lab')).toBeDisabled();
+  await page.locator('#start-tour').click();
+  await expect(page.locator('#tour-play')).toBeDisabled();
+  for (let i = 0; i < 5; i++) {
+    await expect(page.locator('#tour-image')).toBeVisible();
+    await expect.poll(() => page.locator('#tour-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    if (i === 3) {
+      await page.locator('#tour-wind').check();
+      await expect(page.locator('#tour-image')).toHaveAttribute('src', /tornado-wind\.webp$/);
+      await expect.poll(() => page.locator('#tour-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    if (i < 4) await page.locator('#tour-next').click();
+  }
 });
