@@ -137,20 +137,35 @@ test('one-action tour frames each stop and keeps the full lab state', async ({ p
   await page.getByRole('button', { name: 'Start the tour' }).click();
   await expect(page.getByRole('heading', { name: 'See the whole supercell' })).toBeFocused();
   await expect(page.locator('#tour-time')).toHaveText('46:00');
-  for (let i = 0; i < 3; i++) await page.locator('#tour-next').click();
-  await expect(page.locator('#tour-time')).toHaveText('70:00');
+  for (let i = 0; i < 2; i++) await page.locator('#tour-next').click();
+  await expect(page.locator('#tour-flow')).not.toBeChecked();
+  await page.locator('#tour-flow').check();
+  await page.locator('#tour-next').click();
+  await expect(page.locator('#tour-time')).toHaveText('66:00');
+  await expect(page.locator('#tour-play')).toHaveText('Watch it form');
+  await expect(page.locator('#tour-story')).toContainText('Dust is already spinning');
+  const initialFraming = await page.locator('#storm').boundingBox();
   await page.locator('#tour-wind').check();
-  await expect(page.locator('#tour-story')).toContainText('wind is still there');
+  expect(await page.locator('#storm').boundingBox()).toEqual(initialFraming);
+  await expect(page.locator('#tour-story')).toContainText('Wind extends outside the rings');
+  await expect(page.locator('#tour-time')).toHaveText('66:00');
   await expect(page.locator('#tornado-wind')).toBeChecked();
+  await expect(page.locator('#dust')).toBeChecked();
+  await page.locator('#tour-late').click();
+  await expect(page.locator('#tour-time')).toHaveText('70:00');
+  await page.locator('#tour-wind').uncheck();
+  await expect(page.locator('#tour-time')).toHaveText('70:00');
+  await page.locator('#tour-center').click();
+  await expect(page.locator('#tour-time')).toHaveText('70:00');
   await page.locator('#tour-replay').click();
   await expect(page.locator('#tour-play')).toHaveText('Pause');
   await page.locator('#tour-play').click();
-  await expect(page.locator('#tour-play')).toHaveText('Play');
+  await expect(page.locator('#tour-play')).toHaveText('Watch it form');
   await page.locator('#tour-next').click();
-  await expect(page.locator('#tour-next')).toBeDisabled();
-  await page.locator('#tour-back').click();
-  await expect(page.locator('#tour-time')).toHaveText('70:00');
-  await expect(page.locator('#tour-wind')).not.toBeChecked();
+  await expect(page.locator('#tour-time')).toHaveText('82:00');
+  await page.locator('#tour-wind').check();
+  await expect(page.locator('#tour-time')).toHaveText('82:00');
+  await expect(page.locator('#tour-next')).toHaveText('Finish');
   await page.locator('#open-lab').click();
   await expect(page.locator('#time')).toHaveText('59:00');
   await page.locator('#quality').selectOption('Low');
@@ -158,7 +173,13 @@ test('one-action tour frames each stop and keeps the full lab state', async ({ p
   await page.locator('#camera').selectOption('tornado');
   await expect(page.locator('#view-alt')).toHaveText('190 m AGL');
   await page.locator('#funnel').uncheck();
-  await page.locator('#reopen-tour').click();
+  await page.getByRole('button', { name: 'Resume introduction' }).click();
+  await expect(page.locator('#tour-time')).toHaveText('82:00');
+  await expect(page.locator('#tour-wind')).toBeChecked();
+  await page.locator('#tour-next').click();
+  await expect(page.getByRole('heading', { name: 'Tour complete' })).toBeVisible();
+  await page.locator('#start-tour').click();
+  await expect(page.locator('#tour-time')).toHaveText('46:00');
   await page.locator('#open-lab').click();
   await expect(page.locator('#time')).toHaveText('70:00');
   await expect(page.locator('#view-alt')).toHaveText('190 m AGL');
@@ -177,8 +198,8 @@ test('phone tour keeps the scene visible and supports touch orbit and pinch', as
     await page.locator('#start-tour').tap();
     for (let i = 0; i < 3; i++) await page.locator('#tour-next').tap();
     await page.locator('#tour-replay').tap();
-    await expect(page.locator('#tour-time')).toHaveText('64:00');
-    await expect(page.locator('#tour-play')).toHaveText('Play');
+    await expect(page.locator('#tour-time')).toHaveText('66:00');
+    await expect(page.locator('#tour-play')).toHaveText('Watch it form');
     await page.locator('#tour-back').tap();
     await page.locator('#tour-next').tap();
     const canvas = page.locator('#storm');
@@ -203,7 +224,11 @@ test('phone tour keeps the scene visible and supports touch orbit and pinch', as
     await touch('touchMove', [[x-75,y],[x+75,y]]);
     await touch('touchEnd');
     await expect.poll(async () => (await shot()).equals(orbited)).toBe(false);
-    await expect(page.locator('#tour-time')).toHaveText('70:00');
+    await expect(page.locator('#tour-time')).toHaveText('66:00');
+    const zoomed = await shot();
+    await page.locator('#tour-center').tap();
+    await expect.poll(async () => (await shot()).equals(zoomed)).toBe(false);
+    await expect(page.locator('#tour-time')).toHaveText('66:00');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   } finally {
     await context.close();
@@ -222,15 +247,56 @@ test('missing WebGL 2 provides the full still-image tour', async ({ page }) => {
   await expect(page.locator('#storm')).toBeHidden();
   await expect(page.locator('#open-lab')).toBeDisabled();
   await page.locator('#start-tour').click();
-  await expect(page.locator('#tour-play')).toBeDisabled();
-  for (let i = 0; i < 5; i++) {
-    await expect(page.locator('#tour-image')).toBeVisible();
-    await expect.poll(() => page.locator('#tour-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
-    if (i === 3) {
+  await expect(page.locator('#tour-play')).toBeHidden();
+  await expect(page.locator('#welcome-help')).not.toContainText('Drag');
+  const assertStill = async name => {
+    const img = page.locator('#tour-image');
+    await expect(img).toHaveAttribute('src', new RegExp('/' + name + '\\.webp$'));
+    await expect.poll(() => img.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+  };
+  for (const name of ['supercell', 'updraft', 'wall', 'tornado-early', 'decay']) {
+    await assertStill(name);
+    await expect(page.locator('#tour-story')).not.toContainText(/Replay|Play this|Show air paths/);
+    if (name === 'tornado-early' || name === 'decay') {
       await page.locator('#tour-wind').check();
-      await expect(page.locator('#tour-image')).toHaveAttribute('src', /tornado-wind\.webp$/);
-      await expect.poll(() => page.locator('#tour-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+      await assertStill(name + '-wind');
+      if (name === 'tornado-early') {
+        for (const [width,height] of [[320,568],[375,667],[390,844],[844,390],[720,450]]) {
+          await page.setViewportSize({width,height});
+          for (const open of [true,false]) {
+            await page.locator('#tour-look').evaluate((node,show) => node.open = show, open);
+            const imageHeight = await page.locator('#tour-image').evaluate(img =>
+              Math.min(img.clientHeight, img.clientWidth * img.naturalHeight / img.naturalWidth));
+            expect(imageHeight).toBeGreaterThanOrEqual(140);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+            await page.locator('#tour-next').scrollIntoViewIfNeeded();
+            await expect(page.locator('#tour-next')).toBeInViewport();
+          }
+        }
+      }
+      await page.locator('#tour-late').click();
+      const milestone = name === 'tornado-early' ? 'tornado' : 'decay-late';
+      await assertStill(milestone + '-wind');
+      await page.locator('#tour-wind').uncheck();
+      await assertStill(milestone);
     }
-    if (i < 4) await page.locator('#tour-next').click();
+    if (name !== 'decay') await page.locator('#tour-next').click();
+  }
+});
+
+test('compact interactive tour preserves scene size and reachable controls', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('#start-tour').click();
+  for (let i = 0; i < 3; i++) await page.locator('#tour-next').click();
+  await page.locator('#tour-wind').check();
+  for (const [width,height] of [[320,568],[375,667],[390,844],[844,390],[720,450]]) {
+    await page.setViewportSize({width,height});
+    for (const open of [true,false]) {
+      await page.locator('#tour-look').evaluate((node,show) => node.open = show, open);
+      expect((await page.locator('#storm').boundingBox()).height).toBeGreaterThanOrEqual(240);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.locator('#tour-next').scrollIntoViewIfNeeded();
+      await expect(page.locator('#tour-next')).toBeInViewport();
+    }
   }
 });

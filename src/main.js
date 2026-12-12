@@ -5,7 +5,7 @@ import { cameras, createNavigation } from './navigation.js';
 import { createVolume, morphologies } from './volume.js';
 import { createDiagnostics, fields, fieldRegions } from './diagnostics.js';
 import { flowScales } from './flow.js';
-import { tourStops } from './tour.js';
+import { comparisonGuide, tourStops } from './tour.js';
 import { advanceTime, boundedTime, duration, formatTime, references, stageAt, stages } from './timeline.js';
 
 const el = id => document.getElementById(id);
@@ -68,9 +68,13 @@ let dirty = true;
 let lastDiagnosticTime = -Infinity;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let tourIndex = -1;
+let tourBookmark;
+let displayedMoment;
+const labelWidths = new Map();
 let labTime = time;
 let camera = null;
 let stillMode = false;
+let fasterTourGraphics = false;
 const inLab = () => document.body.dataset.view === 'lab';
 const inTour = () => tourIndex >= 0;
 const guidedStops = [
@@ -116,11 +120,12 @@ function syncConfig(custom = false) {
   for (const id of ['slice','arrows','airflow','trails','clouds','rain','grid','axes','boundaries','dust','funnel','circulation']) {
     config[id] = check(id);
   }
+  const graphics = inLab() ? value('quality') : fasterTourGraphics ? 'Low' : 'Balanced';
   Object.assign(config, {
     field: value('field'), region: Number(value('region')), altitude: number('slice-alt') || 0, clip: Number(value('clip')),
     cloudOpacity: number('cloud-opacity') / 100, rainOpacity: number('rain-opacity') / 100,
     fieldOpacity: number('field-opacity') / 100, groundFlow: el('flow-frame').selectedIndex === 1,
-    quality: value('quality'), marchStep: quality[value('quality')][1], shadowSteps: quality[value('quality')][2],
+    quality: graphics, marchStep: quality[graphics][1], shadowSteps: quality[graphics][2],
     lighting: value('lighting'), morphology: Number(value('morphology')),
     flowMode: value('flow-mode'), flowColor: value('flow-color'), flowTop: boundedNumber('flow-top', 50, 16000, 12000),
     flowDensity: number('flow-density'), flowLength: number('flow-length'), flowSpeed: number('flow-speed') / 100,
@@ -139,7 +144,8 @@ function syncConfig(custom = false) {
     });
     const stop = tourStops[tourIndex];
     Object.assign(config, stop?.layers);
-    if (inTour() && check('tour-wind')) {
+    if (stop?.optionalFlow) config.airflow = check('tour-flow');
+    if (stop?.compare && check('tour-wind')) {
       config.funnel = false;
       config.circulation = config.xray = true;
     }
@@ -194,7 +200,12 @@ function updateDisplay() {
   el('seek').value = Math.floor(time);
   el('time').textContent = formatTime(time);
   el('seek').setAttribute('aria-valuetext', formatTime(time));
-  if (inTour()) el('tour-time').textContent = formatTime(time);
+  if (inTour()) {
+    const readout = formatTime(time);
+    if (el('tour-time').textContent !== readout) el('tour-time').textContent = readout;
+    const moment = tourMoment(tourStops[tourIndex]);
+    if (moment !== displayedMoment) updateTourPresentation();
+  }
   if (index === stageIndex) return;
   const [, label, headline, story, guide, , ref] = stages[index];
   const [reference, doi] = references[ref];
@@ -223,7 +234,8 @@ function setPlaying(active) {
   playing = active;
   el('play').innerHTML = playing ? '❚❚ <span>Pause</span>' : '▶ <span>Play</span>';
   el('play').setAttribute('aria-pressed', String(playing));
-  el('tour-play').textContent = playing ? 'Pause' : 'Play';
+  const stop = tourStops[tourIndex];
+  el('tour-play').textContent = playing ? 'Pause' : stop?.play ?? 'Play';
   el('tour-play').setAttribute('aria-pressed', String(playing));
 }
 function togglePlay() {
@@ -231,34 +243,61 @@ function togglePlay() {
   if (!playing && time >= (stop ? stop.end * 60 : duration)) seek(stop ? stop.minute * 60 : 0);
   setPlaying(!playing);
 }
-function updateTourWind() {
-  const stop = tourStops[tourIndex];
-  const wind = inTour() && check('tour-wind');
-  if (stop) el('tour-story').textContent = wind ? stop.windLook : stop.look;
-  el('tour-wind-help').hidden = !wind;
-  if (stillMode) {
-    const frame = stop ?? tourStops[0];
-    el('tour-image').src = import.meta.env.BASE_URL + 'tour/' + frame.id + (wind ? '-wind' : '') + '.webp';
-    el('tour-image').alt = wind ? frame.windAlt : frame.alt;
-    el('tour-caption').textContent = frame.title + ' · Still image (WebGL 2 unavailable)';
-  }
-  syncConfig();
+function tourMoment(stop) {
+  return stop.leads?.findLast(frame => frame.minute * 60 <= time) ?? stop.leads?.[0] ?? stop;
 }
-function showTourStop(index) {
+function updateTourPresentation() {
+  const stop = tourStops[tourIndex];
+  const frame = stop ? tourMoment(stop) : tourStops[0];
+  const wind = Boolean(stop?.compare && check('tour-wind'));
+  displayedMoment = frame;
+  if (stop) {
+    const look = stillMode ? frame.stillLook ?? frame.look : frame.look;
+    el('tour-story').textContent = stop.compare ? look + ' ' + comparisonGuide : look;
+    for (const [i, id] of ['tour-early', 'tour-late'].entries()) {
+      if (!stop.leads) break;
+      const target = stop.leads[i];
+      el(id).textContent = target.label;
+      el(id).setAttribute('aria-pressed', String(target === frame));
+    }
+  }
+  const windDescription = 'Orange circulation rings through the cloud base and down near the ground. Surface dust is shown separately.';
+  const description = wind ? windDescription : frame.alt;
+  el('storm').setAttribute('aria-label', description);
+  if (stillMode) {
+    const name = frame.image ?? frame.id;
+    el('tour-image').src = import.meta.env.BASE_URL + 'tour/' + name + (wind ? '-wind' : '') + '.webp';
+    el('tour-image').alt = description;
+    el('tour-caption').textContent = (frame.label ?? stop?.title ?? frame.title) + ' · Still image';
+  }
+}
+function showTourStop(index, restore) {
   document.body.dataset.view = 'tour';
   tourIndex = index;
   const stop = tourStops[index];
   document.querySelector('.tour').hidden = false;
   setPlaying(false);
-  seek(stop.minute * 60);
   el('tour-title').textContent = stop.title;
+  el('tour-step').textContent = (index + 1) + ' of ' + tourStops.length;
   el('tour-back').disabled = index === 0;
-  el('tour-next').disabled = index === tourStops.length - 1;
-  el('tour-wind-control').hidden = stop.id !== 'tornado';
-  el('tour-wind').checked = false;
-  updateTourWind();
-  camera?.frameTour(stop.camera);
+  el('tour-next').textContent = index === tourStops.length - 1 ? 'Finish' : 'Next';
+  el('tour-wind-control').hidden = !stop.compare;
+  el('tour-flow-control').hidden = stillMode || !stop.optionalFlow;
+  el('tour-milestones').hidden = !stop.leads;
+  el('tour-wind').checked = restore?.wind ?? false;
+  el('tour-flow').checked = restore?.flow ?? false;
+  seek(restore?.time ?? stop.minute * 60);
+  updateTourPresentation();
+  syncConfig();
+  if (restore?.view) camera?.restoreTour(restore.view);
+  else if (!stillMode) camera?.frameTour(stop.camera);
+  window.scrollTo(0, 0);
   el('tour-title').focus({ preventScroll: true });
+}
+function saveTour() {
+  if (!inTour()) return;
+  tourBookmark = { index: tourIndex, time, wind: check('tour-wind'), flow: check('tour-flow'), view: camera?.saveTour() };
+  el('reopen-tour').textContent = 'Resume introduction';
 }
 function startTour() {
   if (inLab()) {
@@ -267,20 +306,58 @@ function startTour() {
     document.body.classList.remove('hide-panels');
     el('show-panels').hidden = true;
   }
-  showTourStop(0);
+  showTourStop(tourBookmark?.index ?? 0, tourBookmark);
+}
+function jumpTour(minute) {
+  setPlaying(false);
+  seek(minute * 60);
+  updateTourPresentation();
 }
 button('start-tour', startTour);
 button('reopen-tour', startTour);
 button('tour-back', () => showTourStop(tourIndex - 1));
-button('tour-next', () => showTourStop(tourIndex + 1));
+button('tour-next', () => {
+  if (tourIndex < tourStops.length - 1) showTourStop(tourIndex + 1);
+  else {
+    setPlaying(false);
+    tourBookmark = undefined;
+    el('reopen-tour').textContent = 'Start the tour';
+    tourIndex = -1;
+    document.body.dataset.view = 'welcome';
+    document.querySelector('.tour').hidden = true;
+    el('start-tour').textContent = 'Review the tour';
+    el('welcome-title').textContent = 'Tour complete';
+    el('welcome-help').textContent = 'The spin reached the ground before the funnel appeared in this storm.';
+    seek(tourStops[0].minute * 60);
+    if (!stillMode) camera?.frameTour(tourStops[0].camera);
+    updateTourPresentation();
+    syncConfig();
+    el('start-tour').focus();
+  }
+});
 button('tour-play', togglePlay);
 button('tour-replay', () => {
-  const stop = tourStops[tourIndex];
-  seek((stop.replayMinute ?? stop.minute) * 60);
-  setPlaying(!reducedMotion.matches);
+  jumpTour(tourStops[tourIndex].minute);
+  if (reducedMotion.matches) el('tour-status').textContent = 'Rewound. Choose the play button to start motion.';
+  else setPlaying(true);
 });
-on('tour-wind', 'change', updateTourWind);
+button('tour-early', () => jumpTour(tourStops[tourIndex].leads[0].minute));
+button('tour-late', () => jumpTour(tourStops[tourIndex].leads[1].minute));
+button('tour-center', () => camera?.frameTour(tourStops[tourIndex].camera));
+button('tour-restart', () => showTourStop(0));
+button('tour-quality', () => {
+  fasterTourGraphics = !fasterTourGraphics;
+  el('tour-quality').setAttribute('aria-pressed', String(fasterTourGraphics));
+  syncConfig();
+});
+on('tour-wind', 'change', () => {
+  setPlaying(false);
+  updateTourPresentation();
+  syncConfig();
+});
+on('tour-flow', 'change', () => syncConfig());
 button('open-lab', () => {
+  saveTour();
   document.body.dataset.view = 'lab';
   tourIndex = -1;
   document.querySelector('.tour').hidden = true;
@@ -299,11 +376,15 @@ function showStills() {
   el('viewport-error').textContent = 'Interactive 3D is unavailable. Explore the tour with still images.';
   el('tour-still').hidden = false;
   el('storm').hidden = true;
-  el('tour-play').disabled = el('tour-replay').disabled = el('open-lab').disabled = true;
+  for (const id of ['tour-play', 'tour-replay', 'tour-center', 'tour-quality']) el(id).hidden = true;
+  el('open-lab').disabled = true;
+  el('welcome-help').textContent = 'Explore one idealized supercell through a series of still images.';
+  el('tour-flow-control').hidden = true;
   if (inLab()) {
     document.body.classList.remove('hide-panels');
     showTourStop(0);
-  } else updateTourWind();
+  } else if (inTour()) jumpTour(tourMoment(tourStops[tourIndex]).minute);
+  else updateTourPresentation();
 }
 for (const [i, [minute, label]] of stages.entries()) {
   const node = document.createElement('button');
@@ -362,7 +443,7 @@ document.addEventListener('fullscreenchange', () => {
 window.addEventListener('keydown', event => {
   if (event.target.matches('input, select, textarea, button') || el('about').open || event.ctrlKey || event.metaKey) return;
   if (!inLab()) {
-    const actions = inTour() && { Space: 'tour-play', ArrowLeft: 'tour-back', ArrowRight: 'tour-next' };
+    const actions = inTour() && { Space: 'tour-play', KeyR: 'tour-center', ArrowLeft: 'tour-back', ArrowRight: 'tour-next' };
     const control = actions && el(actions[event.code]);
     if (control && !control.hidden && !control.disabled && !event.repeat) {
       event.preventDefault();
@@ -510,33 +591,58 @@ function prepareView() {
   }
   const projected = new T.Vector3(), cameraRelative = new T.Vector3(), forward = new T.Vector3();
   function updateOverlay() {
+    const lab = inLab();
+    const labels = tourStops[tourIndex]?.labels;
+    if (!lab && !labels) {
+      for (const node of annotations) node.hidden = true;
+      return;
+    }
     camera.getWorldDirection(forward);
-    const bearing = (Math.atan2(forward.x, -forward.z) * 180 / Math.PI + 360) % 360;
-    el('compass-needle').style.transform = 'rotate(' + -bearing + 'deg)';
-    el('bearing').textContent = String(Math.round(bearing) % 360).padStart(3,'0') + '°';
-    const altitude = Math.round(nav.altitude());
-    if (document.activeElement !== el('camera-alt')) el('camera-alt').value = altitude;
-    el('view-alt').textContent = altitude < 1000 ? altitude + ' m AGL' : (altitude / 1000).toFixed(3) + ' km AGL';
+    if (lab) {
+      const bearing = (Math.atan2(forward.x, -forward.z) * 180 / Math.PI + 360) % 360;
+      el('compass-needle').style.transform = 'rotate(' + -bearing + 'deg)';
+      el('bearing').textContent = String(Math.round(bearing) % 360).padStart(3,'0') + '°';
+      const altitude = Math.round(nav.altitude());
+      if (document.activeElement !== el('camera-alt')) el('camera-alt').value = altitude;
+      el('view-alt').textContent = altitude < 1000 ? altitude + ' m AGL' : (altitude / 1000).toFixed(3) + ' km AGL';
+    }
     const placed = [];
-    const tourLabels = tourStops[tourIndex]?.labels;
+    const width = el('viewport').clientWidth;
+    const height = el('viewport').clientHeight;
     features.forEach(([label, position, enabled], i) => {
+      const requested = lab ? i >= features.length - 3 || check('labels') : labels[label];
+      const node = annotations[i];
+      if (!requested || !enabled(state, config)) {
+        node.hidden = true;
+        return;
+      }
       const point = position(state);
-      const [, , z] = point;
+      const z = point[2];
       projected.set(...toRender(...point));
       cameraRelative.copy(projected).sub(camera.position);
       const front = cameraRelative.dot(forward) > 0;
       projected.project(camera);
-      const overlaps = placed.some(([a,b]) => Math.abs(a - projected.x) < .23 && Math.abs(b - projected.y) < .10);
       const clip = config.clip && (config.clip > 0 ? z > config.altitude : z < config.altitude);
-      const requested = inLab() ? i >= features.length - 3 || check('labels') : tourLabels?.includes(label);
-      const show = requested && enabled(state, config) && !clip && front && !overlaps
-        && Math.abs(projected.x) < .84 && Math.abs(projected.y) < .86;
-      const node = annotations[i];
-      node.hidden = !show;
-      if (show) {
-        node.style.left = 50 + projected.x * 50 + '%';
-        node.style.top = 50 - projected.y * 50 + '%';
-        placed.push([projected.x, projected.y]);
+      const show = !clip && front && Math.abs(projected.x) < .84 && Math.abs(projected.y) < .86;
+      if (!show) {
+        node.hidden = true;
+        return;
+      }
+      const caption = lab ? label : requested;
+      if (node.textContent !== caption) node.textContent = caption;
+      node.hidden = false;
+      if (!labelWidths.has(caption)) labelWidths.set(caption, node.offsetWidth);
+      const x = width * (.5 + projected.x * .5);
+      const anchorY = height * (.5 - projected.y * .5);
+      const y = lab ? anchorY : anchorY - 23;
+      const half = labelWidths.get(caption) / 2;
+      const box = [x - half, x + half, y - 9, y + 9];
+      const overlaps = placed.some(([l,r,t,b]) => box[0] < r + 5 && box[1] > l - 5 && box[2] < b + 4 && box[3] > t - 4);
+      node.hidden = overlaps || box[0] < 4 || box[1] > width - 4 || box[2] < 4 || box[3] > height - 4;
+      if (!node.hidden) {
+        node.style.left = x + 'px';
+        node.style.top = y + 'px';
+        placed.push(box);
       }
     });
   }
@@ -576,7 +682,7 @@ function prepareView() {
     lastFrame = now;
     if (playing) {
       const stop = tourStops[tourIndex];
-      const speed = stop ? 35 : Number(value('play-speed'));
+      const speed = stop?.compare ? 20 : stop ? 35 : Number(value('play-speed'));
       const end = stop ? stop.end * 60 : duration;
       const loop = !stop && check('loop');
       time = Math.min(end, advanceTime(time, Math.min(elapsed, .20) * speed, loop));
@@ -648,6 +754,8 @@ function prepareView() {
   });
   return {
     frameTour,
+    saveTour: () => nav.bookmark(),
+    restoreTour: view => { nav.setMode('orbit'); nav.restore(view); },
     saveLab() {
       labView = nav.bookmark();
       labTracking = value('tracking');

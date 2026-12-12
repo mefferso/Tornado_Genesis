@@ -26,7 +26,7 @@ Set `LAB_CHROMIUM` to use an existing Chromium binary or `LAB_TEST_URL` to run t
 
 ## Use the laboratory
 
-- **Start the tour** opens a five-stop introduction to the storm, with short explanations and automatic framing at each stop. Drag to orbit or pinch to zoom. The tornado stop's **Show the wind** control hides condensation and displays the existing circulation guide while keeping the prescribed wind and dust. **Replay** starts the tornado sequence before the funnel appears.
+- **Start the tour** opens a five-stop introduction with short explanations and guided cameras. The tornado stop begins at **Early spin** (66:00), when dust and near-ground circulation are present before condensation. Select **Watch it form** for playback, or switch directly to **Mature funnel** (70:00). The weakening stop compares 82:00 and 86:00. **Show the wind** hides condensation and marks peak azimuthal speed in the modeled tornado component at several heights. **Find the storm** resets the guided camera at the current time. **Faster graphics** selects Low for the tour. Browsers without WebGL 2 have stills for the same checkpoints.
 - **Open full lab** opens the scientific workstation paused at 59:00. Lifecycle stage selection and scrubbing leave the camera under your control. The existing ten-stop guided demonstration has its own camera and layer changes. Returning from the introductory tour restores the time and viewpoint you were using in the lab.
 - The default Immersive workspace starts with diagnostic overlays off. Scientific and Hybrid switch the visible layers while retaining time, camera and tuning. Restart to view the undisturbed ambient wind profile in 3D, or use the timeline to visit any of the 12 stages. Playback speed is expressed in simulated seconds per real second.
 - Orbit with a left drag, pan with a right drag and zoom with the scroll wheel. In fly-through, drag to look. Use WASD to move, Q/E to descend or ascend, R to reset and F to enter fullscreen. Space toggles playback and the left/right arrows step the clock by ten seconds.
@@ -49,7 +49,15 @@ node tests/capture-visual.mjs http://127.0.0.1:4173/Tornado_Genesis/ ../visual-a
 
 For a baseline, check out `84340662f3ebf46fcca9e70eacf30cf5433af2e3` in a separate worktree, install dependencies, build, and serve that tree on another port. Run the same capture script from this branch and point it at the baseline URL. Use the same machine, browser and quality setting for comparison. The script pins lifecycle timestamps and camera presets, captures Chromium at desktop and emulated phone sizes, and records five consecutive FPS samples per survey and mature close-up. The `--tour-only` option captures the welcome screen and tour at default quality without taking full-lab comparisons. The renderer options force SwiftShader for these repeatable software comparisons.
 
-In the full lab, jump directly from 59:00 to Mature tornado. The 8.100 km AGL survey stays in place. In the tour, advance to Watch the tornado develop. The close-up shows the funnel by default, and Show the wind replaces condensation with the ground-connected circulation guide. To review the developing sequence, use Replay. For weakening, play the final stop. Rotate the camera away from the initial angle during either clip to check that both the feature and its layer retain depth.
+In the full lab, jump directly from 59:00 to Mature tornado. The 8.100 km AGL survey stays in place. In the tour, advance to Watch the tornado develop. The close-up begins at 66:00 with dust and no condensation. Use the milestone buttons for a direct comparison at 70:00 or play the formation clip. The weakening stop starts at 82:00. Toggle Show the wind at any checkpoint to see the circulation guide without changing the time or viewpoint. Rotate the camera away from the initial angle during either clip to check that both the feature and its layer retain depth.
+
+To reproduce the audit throughput measurements, serve the audit baseline (`922f094`) and the current branch separately, then run the benchmark against each URL.
+
+```sh
+LAB_CHROMIUM=/path/to/chromium node tests/benchmark-audit.mjs http://127.0.0.1:4173/Tornado_Genesis/ ../audit-frames.json
+```
+
+The benchmark records three passes with raw animation-frame intervals, backing sizes and clock advancement. The desktop Low cases use matched stationary views. The Balanced case measures each revision's actual tour interface near 66:00, with its own backing size and playback rate. Timing from play to the clock update and timing sampled across two frames are interaction proxies.
 
 ## Deployment
 

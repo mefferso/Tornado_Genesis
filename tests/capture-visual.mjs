@@ -84,6 +84,11 @@ try {
         await page.screenshot({ path: resolve(destination, 'tour-' + (index + 1) + suffix + '.png'), timeout: 35000 });
         if (!mobile) await scene.screenshot({ path: resolve(destination, 'still-' + stop + '.png'), timeout: 35000 });
         if (stop === 'tornado') {
+          if (await page.locator('#tour-late').count()) {
+            await page.locator('#tour-late').click();
+            await page.waitForTimeout(1100);
+            await page.screenshot({ path: resolve(destination, 'tour-mature' + suffix + '.png'), timeout: 35000 });
+          }
           await page.locator('#tour-wind').check();
           await page.waitForTimeout(1100);
           await page.screenshot({ path: resolve(destination, 'tour-wind' + suffix + '.png'), timeout: 35000 });

@@ -153,7 +153,7 @@
   <section class="welcome" aria-labelledby="welcome-title">
     <div>
       <h2 id="welcome-title">How does a tornado form?</h2>
-      <p>Explore one idealized supercell. Drag to look around. Scroll or pinch to zoom.</p>
+      <p id="welcome-help">Explore one idealized supercell. Drag to look around. Scroll or pinch to zoom.</p>
     </div>
     <div class="tour-actions">
       <button class="primary" id="start-tour" type="button">Start the tour</button>
@@ -162,20 +162,35 @@
   </section>
 
   <section class="tour" aria-label="Guided tour" hidden>
-    <h2 id="tour-title" tabindex="-1"></h2>
+    <div class="tour-heading">
+      <h2 id="tour-title" tabindex="-1" aria-describedby="tour-step"></h2>
+      <div class="tour-readouts">
+        <span id="tour-step"></span>
+        <output id="tour-time" aria-live="off" aria-label="Elapsed simulation time"></output>
+      </div>
+    </div>
     <details id="tour-look" open>
       <summary>Look for…</summary>
       <p id="tour-story"></p>
     </details>
     <div class="tour-controls">
+      <div id="tour-milestones" class="tour-milestones" role="group" aria-label="Compare two moments" hidden>
+        <button id="tour-early" type="button"></button>
+        <button id="tour-late" type="button"></button>
+      </div>
+      <label id="tour-flow-control" class="check" hidden><input type="checkbox" id="tour-flow"> Show air paths</label>
       <label id="tour-wind-control" class="check" hidden><input type="checkbox" id="tour-wind"> Show the wind</label>
-      <output id="tour-time" aria-label="Elapsed simulation time"></output>
       <button id="tour-back" type="button">Back</button>
       <button class="primary" id="tour-play" type="button" aria-pressed="false">Play</button>
       <button id="tour-replay" type="button">Replay</button>
       <button class="primary" id="tour-next" type="button">Next</button>
     </div>
-    <p id="tour-wind-help" hidden>The orange guide marks the spinning air down to the ground. Dust is shown separately.</p>
+    <div class="tour-tools">
+      <button id="tour-center" type="button">Find the storm</button>
+      <button id="tour-restart" type="button">Restart tour</button>
+      <button id="tour-quality" type="button" aria-pressed="false">Faster graphics</button>
+    </div>
+    <p id="tour-status" class="sr-only" role="status"></p>
   </section>
 
   <footer class="timeline" aria-label="Storm lifecycle timeline">

@@ -59,3 +59,12 @@ Tilting and stretching are instantaneous local diagnostics of the analytic wind.
 | Orf et al. (2017) violent-tornado simulation | Paper and visualizations are available. A redistributable raw archive for that specific study was not verified. [Paper](https://doi.org/10.1175/BAMS-D-15-00073.1) | Scientific reference for this release. |
 
 A full Orf volume has about 4.3 billion grid points, approximately 17 GB per uncompressed float32 field. GitHub Pages caps a published site at 1 GB and lists a soft 100 GB/month bandwidth limit. A practical integration needs offline decoding, subset selection and chunking, explicit attribution and licensing, bounded caches and level-of-detail selection. Start with a storm-scale downsample and a nested high-resolution near-ground window. Select a dataset with sufficient temporal resolution before doing trajectory or tendency analysis. [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
+
+
+## Introductory tornado comparison
+
+In this prescribed example, 66:00 samples nonzero compact circulation and dust with zero funnel condensation. The subsequent 70:00 sample shows surface dust with much more condensation. At 82:00 the funnel is retracting and by 86:00 its optical amplitude is zero, while the compact wind kernel still has a nonzero amplitude. These times and amplitudes illustrate this simulation. They carry no observed touchdown or dissipation declaration. Horizontal convergence and ascent can tighten near-ground rotation. This tour cannot determine which supercells produce tornadoes.
+
+The wind comparison changes cloud visibility and an overlay at a frozen time and camera. The orange rings trace the radius of peak azimuthal speed of the prescribed compact component at six heights, from 12 to 1,112 m AGL. The total wind also includes the other terms in the provider. The rings do not bound hazardous wind. The dust and the wind field are identical with either setting.
+
+The optical refinements use broad rising-side lobes, a thinner and stretched canopy downshear, and a tapered rain curtain adjacent to a locally lowered cloud base. Dust lift has an azimuthally varying optical envelope. Optical phase is temporally continuous and deliberately rotates more slowly than the provider's phase to reduce temporal aliasing. It does not represent a measured wind or change any dynamical quantity.
