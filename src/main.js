@@ -486,7 +486,8 @@ function prepareView() {
     camera.updateProjectionMatrix();
     const viewport = el('viewport');
     const aspect = viewport.clientWidth / viewport.clientHeight;
-    const distanceScale = id === 'survey' ? Math.max(.85, Math.min(1.8, 1.12 / aspect)) : 1;
+    const distanceScale = id === 'surveyPhoto' ? Math.max(1, Math.min(2.1, 1.35 / aspect))
+      : id === 'inflowPhoto' ? Math.max(1, Math.min(1.55, .95 / aspect)) : 1;
     nav.preset(id, state, reducedMotion.matches, distanceScale);
   }
   function chooseCamera(id) {
