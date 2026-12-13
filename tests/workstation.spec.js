@@ -127,7 +127,8 @@ test('workspace modes, 2 m camera, guided stops, and 3D fields preserve the time
   expect(errors).toEqual([]);
 });
 
-test('one-action tour frames each stop and keeps the full lab state', async ({ page }) => {
+test('one-action tour frames each stop and keeps the full lab state', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -137,7 +138,11 @@ test('one-action tour frames each stop and keeps the full lab state', async ({ p
   await page.getByRole('button', { name: 'Start the tour' }).click();
   await expect(page.getByRole('heading', { name: 'See the whole supercell' })).toBeFocused();
   await expect(page.locator('#tour-time')).toHaveText('46:00');
-  for (let i = 0; i < 2; i++) await page.locator('#tour-next').click();
+  for (const name of ['survey', 'mesocyclone', 'wall-cloud']) {
+    await page.waitForTimeout(900);
+    await page.locator('#viewport').screenshot({ path: testInfo.outputPath('photo-' + name + '.png') });
+    if (name !== 'wall-cloud') await page.locator('#tour-next').click();
+  }
   await expect(page.locator('#tour-flow')).not.toBeChecked();
   await page.locator('#tour-flow').check();
   await page.locator('#tour-next').click();
