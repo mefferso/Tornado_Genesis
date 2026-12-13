@@ -143,6 +143,7 @@ test('one-action tour frames each stop and keeps the full lab state', async ({ p
     await page.locator('#viewport').screenshot({ path: testInfo.outputPath('photo-' + name + '.png') });
     if (name !== 'wall-cloud') await page.locator('#tour-next').click();
   }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(page.locator('#tour-flow')).not.toBeChecked();
   await page.locator('#tour-flow').check();
   await page.locator('#tour-next').click();
