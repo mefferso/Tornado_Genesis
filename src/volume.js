@@ -64,11 +64,11 @@ float cloudShape(vec3 p) {
   float upperPulse=.5+.5*sin(cycle-3.53);
   // Vary the base gently across the inflow sector, then define a local lowering.
   vec2 baseUV=p.xy*vec2(.29,.44);
-  float base=1.43+.19*clamp(p.x*.16,-1.,1.)+.26*(tex(vec3(baseUV,4.1))-.52);
+  float base=1.43+.12*clamp(p.x*.16,-1.,1.)+.17*(tex(vec3(baseUV,4.1))-.52);
   float h=max(0.,p.z-base);
   vec2 axis=h*vec2(.27,.22)+vec2(.36*sin(h*.63),.42*sin(h*.48));
   vec3 q=vec3(p.xy-axis,p.z);
-  float main=lobe(q,vec3(-.15,.0,(base+top)*.5),vec3(1.1+2.55*growth,.92+2.82*growth,max(.22,(top-base)*.56)));
+  float main=lobe(q,vec3(-.15,.0,(base+top)*.5),vec3(1.1+2.35*growth,.92+2.48*growth,max(.22,(top-base)*.56)));
   // Broad lobes on the rising flank give the tower a different silhouette
   // from the thin, downshear ice shield.
   float front=lobe(q,vec3(2.30,1.30,top*.57),vec3(2.67,2.65,max(.25,top*.27)))-2.3*(1.-growth);
@@ -77,18 +77,39 @@ float cloudShape(vec3 p) {
   float lowerTurret=lobe(q,vec3(-2.50,-.38,base+top*.24),vec3(2.71,2.49,max(.25,top*.202)))-1.93*(1.-growth);
   float tallTurret=lobe(q,vec3(1.07+.38*upperPulse,-.67-.31*upperPulse,top*(.795+.075*upperPulse)),vec3(2.44,1.99,max(.25,top*.202)))-2.19*(1.-growth);
   float tower=blend(blend(main,front,.8),blend(feeder,rising,.80),.67);
-  tower=min(blend(tower,max(lowerTurret,tallTurret),.37),(p.z-base)*2.30);
+  tower=blend(tower,max(lowerTurret,tallTurret),.37);
+  // Successive, southwestward feeder towers: smaller and younger away
+  // from the main updraft. Their tops are distinct, not a horizontal slab.
+  float flankA=lobe(p,vec3(-3.55,-2.1,base+top*.22),vec3(2.05,1.72,max(.22,top*.215)));
+  float flankB=lobe(p,vec3(-6.05,-3.55,base+top*.155),vec3(1.72,1.38,max(.20,top*.155)));
+  float flankC=lobe(p,vec3(-8.2,-4.65,base+top*.09),vec3(1.43,1.19,max(.18,top*.102)));
+  float flanking=max(flankA,max(flankB,flankC))-2.65*(1.-growth);
+  tower=min(blend(tower,flanking,.43),(p.z-base)*2.65);
+
+  // A broad, tilted low-level cloud collar, centered on the prescribed
+  // circulation. Helical relief is visual morphology, not a wind diagnostic.
+  float organized=smoothstep(.48,.94,growth)*smoothstep(.12,.78,appearance.w);
+  vec2 m=p.xy-tornado.xy-h*vec2(.21,.17);
+  float az=atan(m.y,m.x+.00001);
+  float radial=length(m*vec2(.88,1.0));
+  float lower=base+.13*sin(az+.9);
+  float collar=lobe(vec3(m,p.z),vec3(0.,0.,base+2.05),
+    vec3(3.65,3.05,2.85));
+  float helix=az*1.0-p.z*2.1+.48*radial;
+  float relief=.22*sin(helix)+.10*sin(2.*helix+1.2);
+  collar=min(collar+relief*organized,(p.z-lower)*3.15)-2.85*(1.-organized);
+  tower=blend(tower,collar,.63);
   vec2 shear=vec2(.855,.519), across=vec2(-shear.y,shear.x);
   vec3 a=vec3(dot(p.xy,shear),dot(p.xy,across),p.z);
   float stream=clamp((a.x-3.)/28.,0.,1.);
   float spread=tex(vec3(a.xy*vec2(.15,.34),5.8));
-  float shield=top-.65-2.31*stream*stream+.046*a.y+.43*(spread-.5);
-  float anvil=lobe(a,vec3(14.0,1.18,shield),vec3(19.3,7.85,.38+1.36*pow(1.-stream,1.7)))-3.05*(1.-growth);
+  float shield=top-.42-1.65*stream*stream+.028*a.y+.34*(spread-.5);
+  float anvil=lobe(a,vec3(14.0,1.18,shield),vec3(19.3,7.85,.26+1.55*pow(1.-stream,1.7)))-3.05*(1.-growth);
   anvil-=.73*smoothstep(23.,35.,a.x)*(1.30-spread);
   float back=lobe(a,vec3(-.80,-.35,top-.58),vec3(5.45,4.1,1.23))-3.05*(1.-growth);
-  float dome=lobe(q,vec3(-.75,-.45,top+.61),vec3(1.70,1.82,2.12))-3.1*(1.-growth);
-  float skirt=lobe(p,vec3(flanks.xy+vec2(-2.65,-.95),5.93),vec3(7.55,4.49,3.61))-3.3*(1.-phase.w);
-  skirt=min(skirt,p.z-(2.85+.32*sin(p.x*.71)));
+  float dome=lobe(q,vec3(-.75,-.45,top+.83),vec3(1.60,1.67,2.05))-3.1*(1.-growth);
+  float skirt=lobe(p,vec3(flanks.xy+vec2(-2.05,-.70),5.55),vec3(6.15,3.95,3.76))-3.3*(1.-phase.w);
+  skirt=min(skirt,(p.z-(1.78+.18*sin(p.x*.71)))*2.2);
   float shoulder=lobe(p,vec3(6.85,3.9,top*.65),vec3(5.4,3.39,3.73))-3.6*(1.-growth);
   skirt=blend(skirt,shoulder,.94);
   float outflowShelf=lobe(p,vec3(7.3,5.2,2.85),vec3(7.75,3.2,.82))-1.37*(1.-phase.w);
@@ -103,43 +124,50 @@ float cloudShape(vec3 p) {
   float band=lobe(p,vec3(3.45,-2.0,1.26),vec3(3.82,.85,.27))-.82*(1.-appearance.w);
   float fragments=lobe(p,vec3(3.18,-1.68,.88),vec3(1.78,.69,.16))-.50*(1.-appearance.w);
   band=max(band,fragments-.10);
-  float storm=blend(blend(tower,skirt,1.22),blend(blend(anvil,back,.75),dome,.70),1.12);
+  float storm=blend(blend(tower,skirt,.67),blend(blend(anvil,back,.59),dome,.45),.75);
   vec2 cut=(p.xy-flanks.zw-vec2(.65,-1.35))/vec2(2.70,1.45);
   float slot=exp(-dot(cut,cut))*phase.w*(1.-smoothstep(1.4,3.35,p.z));
-  return blend(storm-slot*(.50+.82*tornado.w),max(wall,band),.26);
+  return blend(storm-slot*(.74+1.05*tornado.w),max(wall,band),.26);
 }
 
 float cloudDensity(vec3 p,float shape) {
   float top=phase.y;
   if(shape < -1.45 || p.z<.55) return 0.;
   float height=clamp(p.z/top,0.,1.);
-  vec3 advected=p-evolution.x*vec3(mix(-.021,.044,height),.027,mix(.012,.062,height));
-  // Bound advection vertically at the tropopause where ascent turns into outflow.
-  advected.z+=evolution.x*.052*smoothstep(.70,1.04,height);
+  // This is a regenerating cloud texture, not a conserved passive tracer.
+  // Accumulating the differential drift for an entire hour shears the
+  // noise into horizontal ribbons. Bound deformation while retaining
+  // continuous deterministic translation and a downshear canopy texture.
+  float deformationAge=78.*(1.-exp(-evolution.x/78.));
+  vec3 advected=p-evolution.x*vec3(.012,.027,.028);
+  advected-=deformationAge*vec3(mix(-.033,.032,height),0.,
+    mix(-.016,.034,height)-.052*smoothstep(.70,1.04,height));
   vec3 warp=vec3(tex(advected*.49),tex(advected*.49+vec3(7.3,1.2,12.)),
     tex(advected*.54+vec3(1.8,13.,5.1)))-.50;
-  vec3 q=advected+warp*1.90;
+  vec3 q=advected+warp*1.28;
   float canopy=smoothstep(.76,.96,height)*smoothstep(7.,19.,dot(p.xy,vec2(.855,.519)));
   vec3 detail=mix(q,vec3(q.x*.37,q.y*.91,q.z*1.3),canopy);
-  float coarse=tex(detail*.55);
-  float billows=tex(detail*1.47+vec3(5.2,9.1,.41));
+  // Isotropic, rounded billows on the convective tower; stretched ice
+  // texture only in the canopy. Avoid smearing the whole storm into bands.
+  float coarse=tex(detail*.72);
+  float billows=tex(detail*1.83+vec3(5.2,9.1,.41));
   float base=smoothstep(.7,2.9,p.z);
-  float edge=shape+(coarse-.49)*mix(.60,1.27,base)*(1.-.63*canopy)
-    +(billows-.51)*mix(.54,.39,canopy);
-  if(edge>-.51 && edge<1.5) edge+=(tex(detail*4.8)-.52)*.23;
+  float edge=shape+(coarse-.49)*mix(.65,1.54,base)*(1.-.67*canopy)
+    +(billows-.51)*mix(.76,.36,canopy);
+  if(edge>-.65 && edge<1.35) edge+=(tex(detail*4.8)-.52)*.34;
   // Leave the underside of the tower at the lifting condensation level.
   edge=min(edge,(p.z-.58)*1.65);
-  return phase.z*2.26*smoothstep(-.22,.61,edge);
+  return phase.z*2.40*smoothstep(-.27,.48,edge);
 }
 float sunTransmission(vec3 p,float cloud) {
-  float tau=.22*cloud;
+  float tau=.14*cloud;
   for(int k=0;k<4;k++){
     if(k>=shadowSteps) break;
-    float distanceToSun=.47+.76*float(k)+.34*float(k*k);
+    float distanceToSun=.35+.82*float(k)+.44*float(k*k);
     vec3 samplePoint=p+sun*distanceToSun;
     float envelope=cloudShape(samplePoint);
     float cover=smoothstep(-.22,.83,envelope+(tex(samplePoint*.57-evolution.x*.027)-.5)*.64);
-    tau+=cover*phase.z*(1.25+1.10*float(k));
+    tau+=cover*phase.z*(1.48+1.15*float(k));
     if(tau>5.20) break;
   }
   return exp(-tau);
@@ -340,16 +368,25 @@ void main() {
       cloud=appearance.z*vapor.r*2.5;
       float edge=smoothstep(.01,.35,cloud)*(1.-smoothstep(.64,1.8,cloud));
       float fine=0.;
-      if(edge>.02 && distanceToEye<20.) {
-        fine=(tex(p*vec3(6.,6.,8.)-evolution.x*vec3(-.084,.117,.21))-.50)
-          *edge*(1.-smoothstep(6.,20.,distanceToEye));
-        cloud*=1.+fine*.92;
+      // Recover sub-atlas edge detail at survey distances too. Only
+      // sample transition pixels, and keep the ray count unchanged.
+      if(edge>.02 && distanceToEye<64.) {
+        float detailFade=1.-smoothstep(27.,64.,distanceToEye);
+        vec3 texturePoint=p*vec3(3.4,3.4,3.8)-evolution.x*vec3(-.047,.066,.117);
+        float billow=tex(texturePoint)-.50;
+        float grain=tex(texturePoint*2.6+vec3(6.1,2.3,4.5))-.50;
+        fine=(billow+.30*grain)*edge*detailFade;
+        cloud=max(0.,cloud*(1.+fine*1.95)+fine*.15);
       }
       if(cloud>.001) {
         float sunT=pow(clamp(vapor.g+.30*fine,.012,1.),appearance.z);
-        float upper=smoothstep(1.05,9.7,p.z);
-        float scatter=.129*(1.-exp(-cloud*1.6))*mix(.54,1.17,upper);
-        light=shade*(.66+.59*upper)+sunlight*(forward*(.62+.25*upper)*sunT+scatter);
+        float upper=smoothstep(1.2,10.5,p.z);
+        // Deep optically thick bases are dark; upper sun-facing towers
+        // are much brighter. A small diffuse floor retains interior relief.
+        float scatter=.105*(1.-exp(-cloud*1.6))*mix(.34,1.30,upper);
+        float ambient=mix(.46,1.12,upper);
+        light=shade*ambient+sunlight*(forward*(.79+.24*upper)*sunT+scatter);
+        light=light/(1.+.23*max(light-vec3(.72),vec3(0.)));
         light=mix(light,max(light,vec3(.29,.36,.42)),float(environment==3)*.34);
       }
     }
@@ -367,7 +404,7 @@ void main() {
         float curtain=tex(vec3(shaft*vec2(.91,1.65),p.z*.078));
         float streaks=tex(vec3(shaft*vec2(4.1,6.1),p.z*.21));
         float strands=smoothstep(.30,.82,curtain)*(.45+.85*streaks);
-        rain=.66*options.z*phase.w*smoothstep(-.19,.89,mask)*(.17+1.45*strands)
+        rain=.84*options.z*phase.w*smoothstep(-.13,.89,mask)*(.12+1.53*strands)
           *(1.-smoothstep(6.35,8.2,p.z));
       }
     }
@@ -386,7 +423,7 @@ void main() {
     }
     float den=cloud+rain+vortex.x+vortex.y;
     if(den>.0001) {
-      vec3 rainLight=mix(shade,skyHorizon,.49)*mix(.77,1.10,smoothstep(0.,7.,p.z));
+      vec3 rainLight=mix(shade,skyHorizon,.33)*mix(.72,1.06,smoothstep(0.,7.,p.z));
       vec3 dustLight=mix(vec3(.235,.195,.145),vec3(.47,.386,.290),sun.z);
       dustLight*=.74+.38*smoothstep(.0,.30,p.z);
       vec3 lit=(cloud*light+rain*rainLight+vortex.x*funnelLight+vortex.y*dustLight)/den;
@@ -401,8 +438,8 @@ void main() {
 }`;
 
 export const lighting = {
-  afternoon: [[-.40,-.69,.62],[1.00,.96,.87],[.25,.42,.63],[.65,.74,.79],[.173,.204,.248],0],
-  evening: [[-.82,-.54,.18],[1.0,.72,.47],[.28,.42,.64],[.76,.65,.54],[.235,.251,.34],1],
+  afternoon: [[-.56,-.43,.71],[1.07,1.02,.94],[.12,.33,.62],[.57,.70,.79],[.145,.174,.215],0],
+  evening: [[-.82,-.54,.18],[1.18,.80,.48],[.18,.32,.55],[.76,.63,.48],[.15,.18,.25],1],
   overcast: [[-.39,-.54,.75],[.50,.57,.63],[.35,.44,.54],[.60,.66,.70],[.248,.29,.35],2],
   scientific: [[-.49,-.51,.70],[.81,.88,.97],[.20,.29,.40],[.40,.47,.53],[.26,.32,.38],3],
 };

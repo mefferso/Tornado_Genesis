@@ -3,6 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export const cameras = {
   survey: ['Full supercell survey', [34,8.1,40], [11.8,6.1,-6.5]],
+  surveyPhoto: ['Storm-chaser panorama', [18,.12,28], [8.8,6.7,-5.2]],
+  inflowPhoto: ['Low-level mesocyclone panorama', [7,.045,11.5], [0.5,3.7,-.6]],
+  wallPhoto: ['Wall cloud · storm-chaser perspective', [2.8,.025,5.6], [.15,1.45,-.2]],
   wall: ['Wall cloud and clear slot', [-1.5,.105,2.4], [.24,.97,-.1]],
   eye: ['Human eye level · 2 m AGL', [4.2,.002,4.6], [.35,1.05,0]],
   drone: ['Aerial drone', [5,.37,4.5], [0,.75,0]],
@@ -76,7 +79,7 @@ export function createNavigation(camera, canvas) {
     const [, p, look] = cameras[id];
     const position = new Vector3(...p);
     const target = new Vector3(...look);
-    if (['base', 'meso', 'tornado', 'surface', 'edge', 'intercept', 'wall'].includes(id)) {
+    if (['base', 'meso', 'tornado', 'surface', 'edge', 'intercept', 'wall', 'wallPhoto'].includes(id)) {
       for (const point of [position, target]) {
         point.x += state.x / 1000;
         point.z -= state.y / 1000;
