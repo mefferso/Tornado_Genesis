@@ -134,9 +134,14 @@ float cloudDensity(vec3 p,float shape) {
   float top=phase.y;
   if(shape < -1.45 || p.z<.55) return 0.;
   float height=clamp(p.z/top,0.,1.);
-  vec3 advected=p-evolution.x*vec3(mix(-.021,.044,height),.027,mix(.012,.062,height));
-  // Bound advection vertically at the tropopause where ascent turns into outflow.
-  advected.z+=evolution.x*.052*smoothstep(.70,1.04,height);
+  // This is a regenerating cloud texture, not a conserved passive tracer.
+  // Accumulating the differential drift for an entire hour shears the
+  // noise into horizontal ribbons. Bound deformation while retaining
+  // continuous deterministic translation and a downshear canopy texture.
+  float deformationAge=78.*(1.-exp(-evolution.x/78.));
+  vec3 advected=p-evolution.x*vec3(.012,.027,.028);
+  advected-=deformationAge*vec3(mix(-.033,.032,height),0.,
+    mix(-.016,.034,height)-.052*smoothstep(.70,1.04,height));
   vec3 warp=vec3(tex(advected*.49),tex(advected*.49+vec3(7.3,1.2,12.)),
     tex(advected*.54+vec3(1.8,13.,5.1)))-.50;
   vec3 q=advected+warp*1.28;
